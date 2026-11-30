@@ -10,6 +10,8 @@ import { basePrice, lineUnitPrice, toggleSelection, validateSelections, type Sel
 import { formatPrice } from "@/lib/format";
 import { actions } from "@/lib/store";
 import { useConfig } from "./config-context";
+import { FavouriteButton } from "./favourite-button";
+import { CardRating, ProductReviews } from "./reviews";
 import { Alert, Badge, Button, IconButton, Option, QuantityStepper } from "./ui";
 
 function needsChoices(product: Product) {
@@ -30,6 +32,7 @@ export function ProductCard({ product, priority }: { product: Product; priority?
       <Link href={href} scroll={false} className="product-card__link" aria-label={`${product.name}, ${price}`} />
       <div className="product-card__body">
         <h3 className="product-card__name">{product.name}</h3>
+        <CardRating product={product} />
         {(config?.vegLabels && product.veg) || (config?.halalLabels && product.halal) ? (
           <div className="diet-labels">
             {config?.vegLabels && product.veg ? <span className="diet-label"><Leaf aria-hidden />Vegetarian</span> : null}
@@ -48,6 +51,7 @@ export function ProductCard({ product, priority }: { product: Product; priority?
           <SmoothImage className="product-card__image" src={product.imageUrl} alt="" width={400} height={300} sizes="(max-width: 767px) 96px, (max-width: 1279px) 33vw, 302px" priority={priority} />
         ) : <span className="product-card__image" />}
         {product.available ? addButton("") : null}
+        <FavouriteButton product={product} className="product-card__favourite" />
       </div>
     </article>
   );
@@ -75,7 +79,7 @@ export function ProductDetail({ product, onAdded }: { product: Product; onAdded:
     <>
       <div className="product-detail__body">
         <div className="stack gap-sm">
-          <h1 className="t-heading-lg">{product.name}</h1>
+          <div className="product-detail__title"><h1 className="t-heading-lg">{product.name}</h1><FavouriteButton product={product} /></div>
           <p className="t-body-md c-secondary">{product.description}</p>
           <p className="t-price-lg">{formatPrice(config, basePrice(product))}</p>
         </div>
@@ -110,6 +114,7 @@ export function ProductDetail({ product, onAdded }: { product: Product; onAdded:
           );
         })}
         {error ? <Alert tone="danger" title={error} /> : null}
+        <ProductReviews productId={product.id} />
       </div>
       <div className="action-bar">
         <QuantityStepper value={quantity} onChange={setQuantity} label={product.name} />

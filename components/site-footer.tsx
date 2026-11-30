@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { AppConfig } from "@/lib/api";
 import { formatTime } from "@/lib/format";
+import { NewsletterForm } from "./newsletter";
 
 export function SiteFooter({ config }: { config: AppConfig | null }) {
   const name = config?.restaurantName ?? "Ismak Foods";
@@ -21,6 +22,7 @@ export function SiteFooter({ config }: { config: AppConfig | null }) {
           <div className="site-footer__col">
             <h2>{name}</h2>
             <p>Fresh and fast meals from our Kampala kitchens.</p>
+            <NewsletterForm />
           </div>
           <div className="site-footer__col">
             <h2>Visit us</h2>

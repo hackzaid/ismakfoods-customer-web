@@ -115,6 +115,9 @@ export type AppConfig = {
   vegLabels: boolean;
   halalLabels: boolean;
   scheduleSlotMinutes: number;
+  wallet: boolean;
+  loyalty: { on: boolean; earnPercent: number; exchangeRate: number; minimum: number };
+  referral: { on: boolean; friendDiscount: number; friendDiscountType: string };
   paymentGatewayContract?: PaymentGatewayContract;
   customerPaymentOptions?: CustomerPaymentOptionsContract;
 };
@@ -152,7 +155,10 @@ export type Product = {
   imageUrl?: string | null;
   price: number;
   discountPrice?: number | null;
-  rating: number;
+  /** Average of real reviews, or null when there are none. */
+  rating: number | null;
+  /** Number of reviews when the API reports it, otherwise null. */
+  reviewCount: number | null;
   restaurantName: string;
   deliveryEta: string;
   variations: ProductVariation[];
@@ -252,7 +258,7 @@ export type OrderDetails = {
   paymentMethod?: string | null;
   transactionReference?: string | null;
   totalAmount: number;
-  items: { name: string; quantity: number; totalPrice: number; variations: string[] }[];
+  items: { productId: number; name: string; quantity: number; totalPrice: number; variations: string[] }[];
 };
 
 function asArray(value: unknown): unknown[] {
@@ -525,6 +531,18 @@ export function normalizeConfig(raw: unknown): AppConfig {
     vegLabels: bool(record.is_veg_non_veg_active),
     halalLabels: bool(record.halal_tag_status),
     scheduleSlotMinutes: number(record.schedule_order_slot_duration, 0),
+    wallet: bool(record.wallet_status),
+    loyalty: {
+      on: bool(record.loyalty_point_status),
+      earnPercent: number(record.loyalty_point_item_purchase_point),
+      exchangeRate: number(record.loyalty_point_exchange_rate),
+      minimum: number(record.loyalty_point_minimum_point)
+    },
+    referral: {
+      on: bool(record.ref_earning_status),
+      friendDiscount: bool(record.customer_referred_discount_status) ? number(record.customer_referred_discount_amount) : 0,
+      friendDiscountType: text(record.customer_referred_discount_type, "amount")
+    },
     paymentGatewayContract: normalizePaymentGatewayContract(record.payment_gateway_contract),
     customerPaymentOptions: normalizeCustomerPaymentOptions(record.customer_payment_options)
   };
@@ -568,7 +586,12 @@ export function normalizeProduct(raw: unknown, config: AppConfig): Product {
     imageUrl: getPublicAssetUrl(text(image), config.baseUrls.product_image_url),
     price,
     discountPrice: discountedPrice && discountedPrice !== price ? discountedPrice : null,
-    rating: number((Array.isArray(record.rating) ? getPayload(record.rating[0]) : getPayload(record.rating)).average ?? record.avg_rating, 4.7),
+    ...(() => {
+      const summary = Array.isArray(record.rating) ? getPayload(record.rating[0]) : getPayload(record.rating);
+      const average = number(summary.average ?? record.avg_rating, 0);
+      const count = number(summary.total ?? record.reviews_count, NaN);
+      return { rating: average > 0 ? Math.round(average * 10) / 10 : null, reviewCount: Number.isFinite(count) ? count : null };
+    })(),
     restaurantName: text(record.restaurant_name ?? record.branch_name, config.restaurantName),
     deliveryEta: `${prep}-${prep + 10} min`,
     variations: normalizeProductVariations(record),
@@ -1216,6 +1239,7 @@ export async function fetchOrderDetails(token: string, orderId: number): Promise
     const unit = number(record.price);
 
     return {
+      productId: number(record.product_id ?? details.id),
       name: text(details.name, "Order item"),
       quantity: qty,
       totalPrice: qty * unit,
@@ -1401,4 +1425,140 @@ export async function sendOrderMessage(token: string, orderId: number, message: 
 
 export async function sendSupportMessage(token: string, message: string, images: File[] = []) {
   await apiRequest("/customer/message/send-admin-message", { method: "POST", token, form: messageForm(message, images) });
+}
+
+/* ---------------- Loyalty and growth (Phase 4) ---------------- */
+
+export type Review = { id: number; name: string; rating: number; comment: string; images: string[]; at: string | null };
+export type ReviewSummary = { average: number; total: number; groups: Record<number, number>; reviews: Review[] };
+
+export async function fetchProductReviews(productId: number, config: AppConfig): Promise<ReviewSummary> {
+  const response = getPayload(await apiRequest<unknown>(`/products/reviews/${productId}`, { query: { limit: 10, offset: 1 } }));
+  const info = getPayload(response.rating_info);
+  const groups: Record<number, number> = {};
+  asArray(info.rating_group_count).forEach((entry) => {
+    const record = getPayload(entry);
+    groups[Math.round(number(record.rating))] = number(record.total);
+  });
+  const base = config.baseUrls.review_image_url ?? `${API_ORIGIN}/storage-proxy.php?path=review`;
+  const reviews = asArray(getPayload(response.reviews).reviews).map((entry) => {
+    const record = getPayload(entry);
+    const customer = getPayload(record.customer);
+    const first = text(customer.f_name);
+    const last = text(customer.l_name);
+    return {
+      id: number(record.id),
+      // First name and initial only: reviews are public.
+      name: first ? `${first}${last ? ` ${last.charAt(0)}.` : ""}` : "Customer",
+      rating: number(record.rating),
+      comment: text(record.comment),
+      images: asArray(record.attachment).map((image) => getPublicAssetUrl(text(image), base)).filter((url): url is string => !!url),
+      at: text(record.created_at) || null
+    };
+  });
+  return { average: number(info.average_rating), total: number(info.total_review), groups, reviews };
+}
+
+export async function submitReview(token: string, input: { productId: number; orderId: number; rating: number; comment: string; images?: File[] }) {
+  const form = new FormData();
+  form.append("product_id", String(input.productId));
+  form.append("order_id", String(input.orderId));
+  form.append("rating", String(input.rating));
+  form.append("comment", input.comment.trim());
+  (input.images ?? []).forEach((file) => form.append("attachment[]", file));
+  await apiRequest("/products/reviews/submit", { method: "POST", token, form });
+}
+
+export async function fetchWishlist(token: string, config: AppConfig, branchId?: number | null): Promise<Product[]> {
+  const response = getPayload(await apiRequest<unknown>("/customer/wish-list", { token, branchId, query: { limit: 100, offset: 1 } }));
+  return asArray(response.products).map((entry) => normalizeProduct(entry, config)).filter((product) => product.id > 0);
+}
+
+export async function addToWishlist(token: string, productId: number) {
+  await apiRequest("/customer/wish-list/add", { method: "POST", token, body: { product_id: productId } });
+}
+
+export async function removeFromWishlist(token: string, productId: number) {
+  await apiRequest("/customer/wish-list/remove", { method: "DELETE", token, body: { type: "single", product_id: productId } });
+}
+
+export type Banner = { id: number; title: string; imageUrl: string; href: string | null };
+
+export async function fetchBanners(config: AppConfig, branchId?: number | null): Promise<Banner[]> {
+  const response = await apiRequest<unknown>("/banners", { branchId });
+  const base = config.baseUrls.banner_image_url ?? `${API_ORIGIN}/storage-proxy.php?path=banner`;
+  return asArray(response)
+    .map((entry) => {
+      const record = getPayload(entry);
+      const productId = number(record.product_id);
+      const categoryId = number(record.category_id);
+      return {
+        id: number(record.id),
+        title: text(record.title),
+        imageUrl: getPublicAssetUrl(text(record.image), base) ?? "",
+        href: productId ? `/product/${productId}` : categoryId ? `/menu#category-${categoryId}` : null
+      };
+    })
+    .filter((banner) => banner.id && banner.imageUrl);
+}
+
+export type Rewards = { walletBalance: number; points: number; referCode: string | null; ordersCount: number };
+
+export async function fetchRewards(token: string): Promise<Rewards> {
+  const record = getPayload(await apiRequest<unknown>("/customer/info", { token }));
+  return {
+    walletBalance: number(record.wallet_balance),
+    points: number(record.point),
+    referCode: text(record.refer_code) || null,
+    ordersCount: number(record.orders_count)
+  };
+}
+
+export type Transaction = { id: string; label: string; credit: number; debit: number; at: string | null };
+
+const WALLET_LABELS: Record<string, string> = {
+  add_fund_by_admin: "Credit from Ismak Foods",
+  add_fund: "Money added",
+  add_fund_bonus: "Bonus",
+  loyalty_point_to_wallet: "Points converted",
+  referral_order_place: "Referral reward",
+  referrer: "Referral reward",
+  order_place: "Order payment",
+  order_refund: "Refund"
+};
+
+function transactions(response: unknown, typeKey: string, labels: Record<string, string>): Transaction[] {
+  const payload = getPayload(response);
+  const source = asArray(payload.data).length ? asArray(payload.data) : asArray(payload);
+  return source.map((entry) => {
+    const record = getPayload(entry);
+    const type = text(record[typeKey]);
+    return {
+      id: text(record.transaction_id ?? record.id),
+      label: labels[type] ?? (type ? type.replaceAll("_", " ") : "Transaction"),
+      credit: number(record.credit),
+      debit: number(record.debit),
+      at: text(record.created_at) || null
+    };
+  });
+}
+
+export async function fetchWalletTransactions(token: string): Promise<Transaction[]> {
+  return transactions(await apiRequest<unknown>("/customer/wallet-transactions", { token, query: { limit: 20, offset: 1 } }), "transaction_type", WALLET_LABELS);
+}
+
+export async function fetchPointTransactions(token: string): Promise<Transaction[]> {
+  return transactions(await apiRequest<unknown>("/customer/loyalty-point-transactions", { token, query: { limit: 20, offset: 1, type: "all" } }), "type", {
+    order_place: "Earned on an order",
+    loyalty_point_to_wallet: "Converted to wallet credit",
+    point_to_wallet: "Converted to wallet credit"
+  });
+}
+
+export async function transferPointsToWallet(token: string, points: number) {
+  await apiRequest("/customer/transfer-point-to-wallet", { method: "POST", token, body: { point: points } });
+}
+
+export async function subscribeNewsletter(email: string) {
+  await apiRequest("/subscribe-newsletter", { method: "POST", body: { email: email.trim() } });
 }

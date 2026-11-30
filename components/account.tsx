@@ -1,10 +1,10 @@
 "use client";
 
-import { Check, ChevronRight, FileText, HelpCircle, Info, MapPin, Pencil, Phone, Plus, Printer, Receipt, RotateCcw, ShoppingBag, Trash2 } from "lucide-react";
+import { Check, ChevronRight, Copy, FileText, Gift, Heart, Share2, Wallet, HelpCircle, Info, MapPin, Pencil, Phone, Plus, Printer, Receipt, RotateCcw, ShoppingBag, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
-import { addAddress, cancelOrder, deleteAddress, fetchSupportMessages, fetchTrackedOrder, sendSupportMessage, type TrackedOrder, fetchAddresses, fetchCustomerInfo, fetchOrderDetails, fetchOrders, updateAddress, type Address, type AddressInput, type CustomerInfo, type OrderDetails, type OrderSummary } from "@/lib/api";
+import { addAddress, cancelOrder, deleteAddress, fetchPointTransactions, fetchRewards, fetchWalletTransactions, transferPointsToWallet, type Rewards, type Transaction, fetchSupportMessages, fetchTrackedOrder, sendSupportMessage, type TrackedOrder, fetchAddresses, fetchCustomerInfo, fetchOrderDetails, fetchOrders, updateAddress, type Address, type AddressInput, type CustomerInfo, type OrderDetails, type OrderSummary } from "@/lib/api";
 import { reorderIntoCart } from "@/lib/reorder";
 import { formatOrderDate, formatPrice, pluralize } from "@/lib/format";
 import { actions, useStore } from "@/lib/store";
@@ -12,9 +12,12 @@ import { AddressFields, EMPTY_ADDRESS, validateAddress } from "./checkout-parts"
 import { Chat } from "./chat";
 import { LiveOrderPanel, NotifyPrompt, useTrackedOrder } from "./live-order";
 import { UpdatesList } from "./updates";
+import { RateOrder } from "./reviews";
+import { ProductCard } from "./product";
+import { useFavourites } from "@/lib/favourites";
 import { useBranch, useConfig } from "./config-context";
 import { TopBar } from "./top-bar";
-import { Alert, Badge, Button, ButtonLink, IconButton, type Tone } from "./ui";
+import { Alert, Badge, Button, ButtonLink, IconButton, TextField, type Tone } from "./ui";
 
 const STATUS: Record<string, [string, Tone]> = {
   pending: ["Pending", "neutral"],
@@ -71,6 +74,8 @@ const NAV = [
   { href: "/account/orders", label: "My orders" },
   { href: "/account/updates", label: "Updates" },
   { href: "/account/messages", label: "Messages" },
+  { href: "/account/favourites", label: "Favourites" },
+  { href: "/account/rewards", label: "Rewards" },
   { href: "/account/addresses", label: "Saved addresses" },
   { href: "/account", label: "Account details" },
   { href: "/contact", label: "Help and contact" }
@@ -79,6 +84,8 @@ const NAV = [
 function AccountShell({ title, mobileTitle, backHref, children }: { title: string; mobileTitle?: string; backHref?: string; children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const config = useConfig();
+  const rewardsOn = !!config && (config.wallet || config.loyalty.on || config.referral.on);
   return (
     <div className="page page--subtle">
       <TopBar title={mobileTitle ?? title} backHref={backHref} />
@@ -86,7 +93,7 @@ function AccountShell({ title, mobileTitle, backHref, children }: { title: strin
         <div className="account">
           <nav className="account-nav" aria-label="Account">
             <p className="t-heading-md" style={{ marginBottom: 12 }}>Account</p>
-            {NAV.map((item) => (
+            {NAV.filter((item) => item.href !== "/account/rewards" || rewardsOn).map((item) => (
               <Link key={item.href} href={item.href} aria-current={pathname === item.href || (item.href === "/account/orders" && pathname.startsWith("/account/orders/")) ? "page" : undefined}>{item.label}</Link>
             ))}
             <button type="button" className="text-link" style={{ alignSelf: "flex-start", marginTop: 16, padding: "0 12px" }} onClick={() => { actions.setToken(null); router.push("/"); }}>Sign out</button>
@@ -293,6 +300,7 @@ export function OrderDetailView({ orderId }: { orderId: number }) {
           </aside>
         </div>
       ) : null}
+      {data && token && data.status === "delivered" ? <RateOrder token={token} orderId={orderId} items={data.items} /> : null}
     </AccountShell>
   );
 }
@@ -551,5 +559,197 @@ export function ReceiptView({ orderId }: { orderId: number }) {
         ) : null}
       </div>
     </div>
+  );
+}
+
+/* ---------------- Favourites and rewards (Phase 4) ---------------- */
+
+export function FavouritesView() {
+  const token = useAuthToken();
+  const config = useConfig();
+  const branch = useBranch();
+  const { products, loading } = useFavourites(token, config, branch?.id);
+  return (
+    <AccountShell title="Favourites" backHref="/account">
+      <h1 className="t-heading-xl desktop-only">Favourites</h1>
+      {!token || (loading && !products.length) ? <Loading /> : null}
+      {token && !loading && !products.length ? (
+        <div className="empty">
+          <Heart aria-hidden />
+          <p className="t-heading-sm">No favourites yet</p>
+          <p className="c-secondary">Tap the heart on any dish to save it here.</p>
+          <ButtonLink href="/menu" variant="secondary">Browse the menu</ButtonLink>
+        </div>
+      ) : null}
+      {products.length ? <div className="product-grid product-grid--account">{products.map((product) => <ProductCard key={product.id} product={product} />)}</div> : null}
+    </AccountShell>
+  );
+}
+
+function TransactionList({ items, unit }: { items: Transaction[]; unit: (value: number) => string }) {
+  if (!items.length) return <p className="t-body-sm c-secondary">No activity yet.</p>;
+  return (
+    <div>
+      {items.map((item) => (
+        <div key={item.id} className="list-row">
+          <div className="list-row__text">
+            <span className="t-strong">{item.label}</span>
+            <span className="t-body-sm c-secondary">{formatOrderDate(item.at)}</span>
+          </div>
+          <span className={`t-strong ${item.credit > 0 ? "c-success" : ""}`}>{item.credit > 0 ? `+ ${unit(item.credit)}` : `− ${unit(item.debit)}`}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function PointsCard({ token, rewards, onChanged }: { token: string; rewards: Rewards; onChanged: () => void }) {
+  const config = useConfig();
+  const loyalty = config?.loyalty;
+  const [history, setHistory] = useState<Transaction[] | null>(null);
+  const [amount, setAmount] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
+  useEffect(() => {
+    fetchPointTransactions(token).then(setHistory).catch(() => setHistory([]));
+  }, [token, rewards.points]);
+  if (!loyalty) return null;
+  const rate = loyalty.exchangeRate > 0 ? loyalty.exchangeRate : null;
+  const worth = rate ? rewards.points / rate : 0;
+  const points = Number(amount);
+
+  async function convert() {
+    if (!Number.isFinite(points) || points <= 0) return setMessage({ tone: "danger", text: "Enter how many points to convert." });
+    if (points < loyalty!.minimum) return setMessage({ tone: "danger", text: `Convert at least ${loyalty!.minimum.toLocaleString("en-UG")} points at a time.` });
+    if (points > rewards.points) return setMessage({ tone: "danger", text: "You don't have that many points." });
+    setBusy(true);
+    setMessage(null);
+    try {
+      await transferPointsToWallet(token, points);
+      setAmount("");
+      setMessage({ tone: "success", text: `${points.toLocaleString("en-UG")} points converted to wallet credit.` });
+      onChanged();
+    } catch (err) {
+      setMessage({ tone: "danger", text: err instanceof Error ? err.message : "Points could not be converted." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card card--flat-mobile stack gap-lg" aria-labelledby="points-title">
+      <div className="reward-head">
+        <Gift aria-hidden />
+        <div className="stack gap-xs">
+          <h2 id="points-title" className="t-heading-sm">Loyalty points</h2>
+          <p className="t-body-sm c-secondary">Earn {loyalty.earnPercent}% of every order back as points once it&apos;s delivered.</p>
+        </div>
+        <div className="reward-head__value">
+          <span className="t-heading-lg">{rewards.points.toLocaleString("en-UG")}</span>
+          {rate ? <span className="t-body-sm c-secondary">worth {formatPrice(config, worth)}</span> : null}
+        </div>
+      </div>
+      {config?.wallet && rate ? (
+        <div className="stack gap-sm">
+          <div className="row gap-sm" style={{ alignItems: "flex-end", flexWrap: "wrap" }}>
+            <div style={{ flex: "1 1 180px" }}>
+              <TextField label="Points to convert" inputMode="numeric" value={amount} onChange={(event) => setAmount(event.target.value.replace(/\D/g, ""))} placeholder={`At least ${loyalty.minimum.toLocaleString("en-UG")}`} />
+            </div>
+            <Button variant="secondary" loading={busy} onClick={convert}>Convert to wallet credit</Button>
+          </div>
+          <p className="t-body-sm c-tertiary">{rate.toLocaleString("en-UG")} points = {formatPrice(config, 1)} of wallet credit.</p>
+          {message ? <Alert tone={message.tone} title={message.text} /> : null}
+        </div>
+      ) : null}
+      {history ? <TransactionList items={history} unit={(value) => `${value.toLocaleString("en-UG")} pts`} /> : <Loading />}
+    </section>
+  );
+}
+
+function WalletCard({ token, rewards }: { token: string; rewards: Rewards }) {
+  const config = useConfig();
+  const [history, setHistory] = useState<Transaction[] | null>(null);
+  useEffect(() => {
+    fetchWalletTransactions(token).then(setHistory).catch(() => setHistory([]));
+  }, [token, rewards.walletBalance]);
+  return (
+    <section className="card card--flat-mobile stack gap-lg" aria-labelledby="wallet-title">
+      <div className="reward-head">
+        <Wallet aria-hidden />
+        <div className="stack gap-xs">
+          <h2 id="wallet-title" className="t-heading-sm">Wallet</h2>
+          <p className="t-body-sm c-secondary">Use your balance to pay at checkout. Refunds and rewards land here.</p>
+        </div>
+        <div className="reward-head__value"><span className="t-heading-lg">{formatPrice(config, rewards.walletBalance)}</span></div>
+      </div>
+      {history ? <TransactionList items={history} unit={(value) => formatPrice(config, value)} /> : <Loading />}
+    </section>
+  );
+}
+
+function ReferralCard({ code }: { code: string }) {
+  const config = useConfig();
+  const [copied, setCopied] = useState(false);
+  const name = config?.restaurantName ?? "Ismak Foods";
+  const reward = config?.referral.friendDiscount
+    ? config.referral.friendDiscountType === "percent" ? `${config.referral.friendDiscount}% off` : `${formatPrice(config, config.referral.friendDiscount)} off`
+    : null;
+  const message = `Order from ${name} and use my code ${code} when you create your account${reward ? ` to get ${reward} your first order` : ""}.`;
+  const canShare = typeof navigator !== "undefined" && "share" in navigator;
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <section className="card card--flat-mobile stack gap-lg" aria-labelledby="refer-title">
+      <div className="reward-head">
+        <Share2 aria-hidden />
+        <div className="stack gap-xs">
+          <h2 id="refer-title" className="t-heading-sm">Refer a friend</h2>
+          <p className="t-body-sm c-secondary">Share your code. When a friend signs up with it and their first order is delivered, you both get the reward {name} has set{reward ? `; they get ${reward}` : ""}.</p>
+        </div>
+      </div>
+      <div className="refer-code">
+        <span className="refer-code__value" aria-label={`Your code, ${code}`}>{code}</span>
+        <Button variant="secondary" icon={copied ? Check : Copy} onClick={copy}>{copied ? "Copied" : "Copy code"}</Button>
+        {canShare ? <Button variant="ghost" icon={Share2} onClick={() => navigator.share({ title: name, text: message, url: window.location.origin }).catch(() => undefined)}>Share</Button> : null}
+      </div>
+    </section>
+  );
+}
+
+export function RewardsView() {
+  const token = useAuthToken();
+  const config = useConfig();
+  const [version, setVersion] = useState(0);
+  const { data, error, loading } = useLoad<Rewards>(token, fetchRewards, [version]);
+  const on = !!config && (config.wallet || config.loyalty.on || config.referral.on);
+  return (
+    <AccountShell title="Rewards" backHref="/account">
+      <h1 className="t-heading-xl desktop-only">Rewards</h1>
+      {!on ? (
+        <div className="empty">
+          <Gift aria-hidden />
+          <p className="t-heading-sm">No rewards running right now</p>
+          <p className="c-secondary">Loyalty points, wallet credit and referral rewards will show here when {config?.restaurantName ?? "Ismak Foods"} turns them on.</p>
+        </div>
+      ) : null}
+      {on && (loading || !token) ? <Loading /> : null}
+      {error ? <Alert tone="danger" title="Your rewards could not be loaded">{error}</Alert> : null}
+      {on && data && token ? (
+        <>
+          {config?.loyalty.on ? <PointsCard token={token} rewards={data} onChanged={() => setVersion((value) => value + 1)} /> : null}
+          {config?.wallet ? <WalletCard token={token} rewards={data} /> : null}
+          {config?.referral.on && data.referCode ? <ReferralCard code={data.referCode} /> : null}
+        </>
+      ) : null}
+    </AccountShell>
   );
 }

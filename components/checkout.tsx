@@ -4,11 +4,11 @@ import { Clock, Plus, Smartphone, Store, Truck, XCircle, CheckCircle2 } from "lu
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
-import { addAddress, changeOrderPaymentMethod, couponDiscount, fetchAddresses, fetchPaymentStatus, initiatePayment, localDate, placeOrder, type Address, type Coupon } from "@/lib/api";
+import { addAddress, changeOrderPaymentMethod, couponDiscount, fetchAddresses, fetchPaymentStatus, fetchRewards, initiatePayment, localDate, placeOrder, type Address, type Coupon } from "@/lib/api";
 import { branchDistance, rankBranches } from "@/lib/geo";
 import { cartCount, cartPayload, cartTotal } from "@/lib/cart";
 import { formatPrice } from "@/lib/format";
-import { activeGateway, clearPendingCheckout, paymentChoices, savePendingCheckout, usePendingCheckout, type PendingCheckout } from "@/lib/payments";
+import { activeGateway, clearPendingCheckout, paymentChoices, savePendingCheckout, usePendingCheckout, type PaymentChoice, type PendingCheckout } from "@/lib/payments";
 import { actions, useStore } from "@/lib/store";
 import { CartLineItem, EmptyCart, OrderSummary, Pairings } from "./cart";
 import { AddressFields, CouponBox, EMPTY_ADDRESS, validateAddress, WhenPicker, type When } from "./checkout-parts";
@@ -107,7 +107,7 @@ export function CheckoutView() {
   const branch = useBranch();
   const router = useRouter();
   const { cart, token, fulfilment, ready } = useStore();
-  const choices = paymentChoices(config);
+  const baseChoices = paymentChoices(config);
   const gateway = activeGateway(config);
   const delivery = useDeliveryLabel();
   const [addresses, setAddresses] = useState<Address[] | null>(null);
@@ -120,9 +120,16 @@ export function CheckoutView() {
   const [error, setError] = useState<string | null>(null);
   const [when, setWhen] = useState<When>({ kind: "asap" });
   const [coupon, setCoupon] = useState<Coupon | null>(null);
+  const [walletBalance, setWalletBalance] = useState<number | null>(null);
   const subtotal = cartTotal(cart);
   const saving = couponDiscount(coupon, subtotal);
   const total = subtotal - saving + delivery.amount;
+  // Wallet pays the whole order or not at all; part-payment is not offered yet.
+  const walletCovers = !!config?.wallet && walletBalance !== null && walletBalance >= total && total > 0;
+  const choices: PaymentChoice[] = walletCovers
+    ? [{ key: "wallet", label: "Wallet", description: `Pay from your balance of ${formatPrice(config, walletBalance ?? 0)}`, digital: false, methodForOrder: "wallet_payment" }, ...baseChoices]
+    : baseChoices;
+  const pointsToEarn = config?.loyalty.on && config.loyalty.earnPercent > 0 ? Math.floor(((subtotal - saving) * config.loyalty.earnPercent) / 100) : 0;
   const chosenAddress = addresses?.find((address) => address.id === addressId) ?? null;
   const addressPoint = chosenAddress?.latitude != null && chosenAddress.longitude != null ? { latitude: chosenAddress.latitude, longitude: chosenAddress.longitude } : null;
   const kmToAddress = fulfilment === "delivery" ? branchDistance(branch, addressPoint) : null;
@@ -147,6 +154,13 @@ export function CheckoutView() {
       .catch(() => setAddresses([]));
   }
   useEffect(loadAddresses, [token]);
+
+  useEffect(() => {
+    if (!token || !config?.wallet) return;
+    let alive = true;
+    fetchRewards(token).then((rewards) => alive && setWalletBalance(rewards.walletBalance)).catch(() => undefined);
+    return () => { alive = false; };
+  }, [token, config?.wallet]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -277,6 +291,9 @@ export function CheckoutView() {
                   <Option key={choice.key} type="radio" name="payment" checked={selected?.key === choice.key} onChange={() => setPaymentKey(choice.key)} title={choice.label} description={choice.description} />
                 ))}
               </div>
+              {config?.wallet && walletBalance !== null && walletBalance > 0 && !walletCovers ? (
+                <p className="t-body-sm c-secondary">Your wallet has {formatPrice(config, walletBalance)}, not enough for this order.</p>
+              ) : null}
               {selected?.initiationMethod === "mobile_money" ? (
                 <TextField label="Mobile money number" type="tel" inputMode="tel" autoComplete="tel" value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="07XX XXX XXX" help="The payment prompt is sent to this number" />
               ) : null}
@@ -298,6 +315,7 @@ export function CheckoutView() {
               <h2 className="t-heading-sm">Your order</h2>
               <div>{cart.map((line) => <CartLineItem key={line.key} line={line} readOnly />)}</div>
               <OrderSummary count={cartCount(cart)} subtotal={subtotal} delivery={delivery.label} total={total} saving={saving ? { label: `Coupon ${coupon?.code}`, amount: saving } : undefined} />
+              {pointsToEarn > 0 ? <p className="t-body-sm c-secondary">You will earn {pointsToEarn.toLocaleString("en-UG")} loyalty points when this order is delivered.</p> : null}
               {when.kind === "scheduled" ? <p className="t-body-sm c-secondary">Scheduled for {when.date === localDate(new Date()) ? "today" : "tomorrow"} at {when.time}.</p> : null}
               {error ? <Alert tone="danger" title={error} /> : null}
               <Button type="submit" size="lg" block loading={busy !== null} disabled={!choices.length}>
