@@ -14,6 +14,8 @@ export type StoreState = {
   cart: CartLine[];
   token: string | null;
   cartOpen: boolean;
+  /** The customer's last shared location, used to pick a branch and check delivery coverage. */
+  location: { latitude: number; longitude: number } | null;
   /** The message stays after `visible` turns false, so the toast can fade out with its text intact. */
   toast: { id: number; message: string; visible: boolean } | null;
 };
@@ -22,8 +24,9 @@ const CART_KEY = "ismakfoods.customer.cart";
 const BRANCH_KEY = "ismakfoods.customer.branch";
 const FULFILMENT_KEY = "ismakfoods.customer.fulfilment";
 const TOKEN_KEY = "ismakfoods.customer.token";
+const LOCATION_KEY = "ismakfoods.customer.location";
 
-const serverState: StoreState = { ready: false, branchId: null, fulfilment: "delivery", cart: [], token: null, cartOpen: false, toast: null };
+const serverState: StoreState = { ready: false, branchId: null, fulfilment: "delivery", cart: [], token: null, location: null, cartOpen: false, toast: null };
 let state: StoreState = serverState;
 let loaded = false;
 const listeners = new Set<() => void>();
@@ -47,6 +50,7 @@ function load() {
     fulfilment: localStorage.getItem(FULFILMENT_KEY) === "take_away" ? "take_away" : "delivery",
     cart: Array.isArray(cart) ? cart.filter((line) => line && line.product && line.quantity > 0) : [],
     token: sessionStorage.getItem(TOKEN_KEY),
+    location: readJson<StoreState["location"]>(localStorage, LOCATION_KEY, null),
     cartOpen: false,
     toast: null
   };
@@ -65,6 +69,7 @@ function set(patch: Partial<StoreState>, persist = true) {
     if ("cart" in patch) localStorage.setItem(CART_KEY, JSON.stringify(state.cart));
     if ("branchId" in patch) localStorage.setItem(BRANCH_KEY, JSON.stringify(state.branchId));
     if ("fulfilment" in patch) localStorage.setItem(FULFILMENT_KEY, state.fulfilment);
+    if ("location" in patch) localStorage.setItem(LOCATION_KEY, JSON.stringify(state.location));
     if ("token" in patch) {
       if (state.token) sessionStorage.setItem(TOKEN_KEY, state.token);
       else sessionStorage.removeItem(TOKEN_KEY);
@@ -99,14 +104,17 @@ export const actions = {
   setFulfilment(fulfilment: Fulfilment) {
     set({ fulfilment });
   },
-  addLine(product: Product, selections: SelectionMap, quantity = 1) {
+  setLocation(location: StoreState["location"]) {
+    set({ location });
+  },
+  addLine(product: Product, selections: SelectionMap, quantity = 1, options: { silent?: boolean } = {}) {
     const key = selectionKey(product, selections);
     const existing = state.cart.find((line) => line.key === key);
     const cart = existing
       ? state.cart.map((line) => (line.key === key ? { ...line, quantity: line.quantity + quantity } : line))
       : [...state.cart, { key, product, selections, quantity }];
     set({ cart });
-    actions.showToast(`${product.name} added to your cart`);
+    if (!options.silent) actions.showToast(`${product.name} added to your cart`);
   },
   setQuantity(key: string, quantity: number) {
     set({ cart: quantity < 1 ? state.cart.filter((line) => line.key !== key) : state.cart.map((line) => (line.key === key ? { ...line, quantity } : line)) });

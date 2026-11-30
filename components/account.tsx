@@ -1,15 +1,17 @@
 "use client";
 
-import { Check, ChevronRight, HelpCircle, Info, MapPin, Phone, Receipt, ShoppingBag } from "lucide-react";
+import { Check, ChevronRight, HelpCircle, Info, MapPin, Pencil, Phone, Plus, Receipt, RotateCcw, ShoppingBag, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
-import { fetchAddresses, fetchCustomerInfo, fetchOrderDetails, fetchOrders, type Address, type CustomerInfo, type OrderDetails, type OrderSummary } from "@/lib/api";
+import { addAddress, cancelOrder, deleteAddress, fetchAddresses, fetchCustomerInfo, fetchOrderDetails, fetchOrders, updateAddress, type Address, type AddressInput, type CustomerInfo, type OrderDetails, type OrderSummary } from "@/lib/api";
+import { reorderIntoCart } from "@/lib/reorder";
 import { formatOrderDate, formatPrice, pluralize } from "@/lib/format";
 import { actions, useStore } from "@/lib/store";
-import { useConfig } from "./config-context";
+import { AddressFields, EMPTY_ADDRESS, validateAddress } from "./checkout-parts";
+import { useBranch, useConfig } from "./config-context";
 import { TopBar } from "./top-bar";
-import { Alert, Badge, Button, ButtonLink, type Tone } from "./ui";
+import { Alert, Badge, Button, ButtonLink, IconButton, type Tone } from "./ui";
 
 const STATUS: Record<string, [string, Tone]> = {
   pending: ["Pending", "neutral"],
@@ -182,11 +184,70 @@ const HEADLINE: Record<string, string> = {
   failed: "This order could not be completed"
 };
 
+/** Order again, and cancel while the branch has not accepted the order yet. */
+function OrderActions({ token, order, onChanged }: { token: string; order: OrderDetails; onChanged: () => void }) {
+  const config = useConfig();
+  const branch = useBranch();
+  const router = useRouter();
+  const [busy, setBusy] = useState<"reorder" | "cancel" | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function reorder() {
+    if (!config) return;
+    setBusy("reorder");
+    setError(null);
+    try {
+      const result = await reorderIntoCart(token, order.id, config, branch?.id);
+      if (result.added) router.push("/cart");
+      else setError(result.message);
+    } catch {
+      setError("This order could not be added to your cart. Please try again.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function cancel() {
+    setBusy("cancel");
+    setError(null);
+    try {
+      await cancelOrder(token, order.id);
+      setConfirming(false);
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "The order could not be cancelled. Please call the branch.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="stack gap-sm">
+      <div className="row" style={{ flexWrap: "wrap" }}>
+        <Button icon={RotateCcw} loading={busy === "reorder"} onClick={reorder}>Order again</Button>
+        {order.status === "pending" && !confirming ? <Button variant="ghost" onClick={() => setConfirming(true)}>Cancel order</Button> : null}
+      </div>
+      {confirming ? (
+        <Alert tone="warning" title="Cancel this order?">
+          The branch has not started it yet.{order.paymentStatus === "paid" ? " Contact the branch about your refund." : ""}
+          <span className="row gap-md" style={{ flexWrap: "wrap", marginTop: 8 }}>
+            <Button variant="secondary" loading={busy === "cancel"} onClick={cancel}>Yes, cancel it</Button>
+            <Button variant="ghost" onClick={() => setConfirming(false)}>Keep my order</Button>
+          </span>
+        </Alert>
+      ) : null}
+      {error ? <Alert tone="danger" title={error} /> : null}
+    </div>
+  );
+}
+
 export function OrderDetailView({ orderId }: { orderId: number }) {
   const config = useConfig();
   const params = useSearchParams();
   const token = useAuthToken();
-  const { data, error, loading } = useLoad<OrderDetails>(token, (t) => fetchOrderDetails(t, orderId), [orderId]);
+  const [version, setVersion] = useState(0);
+  const { data, error, loading } = useLoad<OrderDetails>(token, (t) => fetchOrderDetails(t, orderId), [orderId, version]);
   const stopped = data && ["canceled", "cancelled", "failed", "returned"].includes(data.status);
   return (
     <AccountShell title={`Order #${orderId}`} backHref="/account/orders">
@@ -202,6 +263,7 @@ export function OrderDetailView({ orderId }: { orderId: number }) {
               <p className="c-secondary">Payment: {data.paymentMethod ? data.paymentMethod.replaceAll("_", " ") : "not set"} · {data.paymentStatus === "paid" ? "Paid" : "Not paid yet"}</p>
             </div>
             {stopped ? null : <Timeline status={data.status} />}
+            {token ? <OrderActions token={token} order={data} onChanged={() => setVersion((value) => value + 1)} /> : null}
             {config?.phone ? <a href={`tel:${config.phone.replace(/\s+/g, "")}`} className="btn btn--secondary" style={{ alignSelf: "flex-start" }}><Phone aria-hidden />Call {config.phone}</a> : null}
           </section>
           <aside className="two-col__aside card card--flat-mobile">
@@ -262,27 +324,109 @@ export function AccountView() {
   );
 }
 
+function AddressEditor({ token, initial, id, onDone, onCancel }: { token: string; initial: AddressInput; id?: number; onDone: () => void; onCancel: () => void }) {
+  const [form, setForm] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function save() {
+    const problem = validateAddress(form);
+    if (problem) return setError(problem);
+    setBusy(true);
+    setError(null);
+    try {
+      if (id) await updateAddress(token, id, form);
+      else await addAddress(token, form);
+      onDone();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "The address could not be saved.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="card" style={{ gap: 16 }}>
+      <p className="t-heading-sm">{id ? "Edit address" : "New address"}</p>
+      <AddressFields value={form} onChange={setForm} />
+      {error ? <Alert tone="danger" title={error} /> : null}
+      <div className="row">
+        <Button onClick={save} loading={busy}>Save address</Button>
+        <Button variant="ghost" onClick={onCancel}>Cancel</Button>
+      </div>
+    </div>
+  );
+}
+
 export function AddressesView() {
   const token = useAuthToken();
-  const { data, error, loading } = useLoad<Address[]>(token, fetchAddresses);
+  const [version, setVersion] = useState(0);
+  const { data, error, loading } = useLoad<Address[]>(token, fetchAddresses, [version]);
+  const [editing, setEditing] = useState<number | "new" | null>(null);
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const reload = () => { setEditing(null); setVersion((value) => value + 1); };
+  const toInput = (address: Address): AddressInput => ({ label: address.label, address: address.address, contactName: address.contactName, contactPhone: address.contactPhone, latitude: address.latitude, longitude: address.longitude });
+
+  async function remove(address: Address) {
+    if (!token) return;
+    setBusyId(address.id);
+    setActionError(null);
+    try {
+      await deleteAddress(token, address.id);
+      reload();
+    } catch {
+      setActionError("That address could not be removed. Please try again.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function makeDefault(address: Address) {
+    if (!token) return;
+    setBusyId(address.id);
+    setActionError(null);
+    try {
+      await updateAddress(token, address.id, { ...toInput(address), makeDefault: true });
+      reload();
+    } catch {
+      setActionError("The default address could not be changed. Please try again.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   return (
     <AccountShell title="Saved addresses" backHref="/account">
       <h1 className="t-heading-xl desktop-only">Saved addresses</h1>
       {loading || !token ? <Loading /> : null}
       {error ? <Alert tone="danger" title="Your addresses could not be loaded">{error}</Alert> : null}
-      {data && !data.length ? <div className="empty"><MapPin aria-hidden /><p className="t-heading-sm">No saved addresses</p><p className="c-secondary">Add one at checkout and it will be saved here.</p></div> : null}
+      {actionError ? <Alert tone="danger" title={actionError} /> : null}
+      {data && !data.length && editing !== "new" ? <div className="empty"><MapPin aria-hidden /><p className="t-heading-sm">No saved addresses</p><p className="c-secondary">Save one now, or at checkout.</p></div> : null}
       {data?.length ? (
         <section className="card card--tight card--flat-mobile">
           {data.map((address) => (
-            <div className="list-row" key={address.id}>
-              <MapPin aria-hidden />
-              <div className="list-row__text">
-                <span className="row t-strong">{address.label}{address.isDefault ? <Badge>Default</Badge> : null}</span>
-                <span className="t-body-sm c-secondary">{[address.address, address.contactName, address.contactPhone].filter(Boolean).join(" · ")}</span>
+            editing === address.id && token ? (
+              <div key={address.id} style={{ padding: "16px 0" }}>
+                <AddressEditor token={token} id={address.id} initial={toInput(address)} onDone={reload} onCancel={() => setEditing(null)} />
               </div>
-            </div>
+            ) : (
+              <div className="list-row" key={address.id}>
+                <MapPin aria-hidden />
+                <div className="list-row__text">
+                  <span className="row t-strong">{address.label}{address.isDefault ? <Badge>Default</Badge> : null}</span>
+                  <span className="t-body-sm c-secondary">{[address.address, address.contactName, address.contactPhone].filter(Boolean).join(" · ")}</span>
+                  {!address.isDefault ? <button type="button" className="text-link t-body-sm" style={{ alignSelf: "flex-start" }} disabled={busyId === address.id} onClick={() => void makeDefault(address)}>Make default</button> : null}
+                </div>
+                <IconButton icon={Pencil} label={`Edit ${address.label}`} onClick={() => setEditing(address.id)} />
+                <IconButton icon={Trash2} label={`Remove ${address.label}`} disabled={busyId === address.id} onClick={() => void remove(address)} />
+              </div>
+            )
           ))}
         </section>
+      ) : null}
+      {editing === "new" && token ? (
+        <AddressEditor token={token} initial={EMPTY_ADDRESS} onDone={reload} onCancel={() => setEditing(null)} />
+      ) : data ? (
+        <div><Button variant="secondary" icon={Plus} onClick={() => setEditing("new")}>Add an address</Button></div>
       ) : null}
     </AccountShell>
   );

@@ -18,9 +18,17 @@ function guardViewTransitions() {
   document.startViewTransition = ((update?: unknown) => {
     const transition = original(update as never);
     const timer = window.setTimeout(() => transition.skipTransition(), 1500);
+    // Skipping rejects `ready`; that is the intended outcome, not an error.
+    transition.ready.catch(() => undefined);
     transition.finished.finally(() => window.clearTimeout(timer)).catch(() => undefined);
     return transition;
   }) as typeof document.startViewTransition;
+  // React keeps its own promise chain on the transition; a deliberate skip surfaces there as an unhandled
+  // AbortError. It is the guard working, so it is silenced — only that exact error, nothing else.
+  window.addEventListener("unhandledrejection", (event) => {
+    const reason = event.reason;
+    if (reason instanceof DOMException && reason.name === "AbortError" && /skipTransition|Transition was skipped/i.test(reason.message)) event.preventDefault();
+  });
 }
 
 guardViewTransitions();

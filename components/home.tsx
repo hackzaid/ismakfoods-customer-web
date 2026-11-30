@@ -1,13 +1,14 @@
 "use client";
 
-import { Bike, ChefHat, Search, Store, UtensilsCrossed, type LucideIcon } from "lucide-react";
+import { Bike, ChefHat, Store, UtensilsCrossed, type LucideIcon } from "lucide-react";
 import { SmoothImage } from "./smooth-image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo } from "react";
 import { useConfig } from "./config-context";
 import { groupByCategory, useMenu, type MenuData } from "./menu-data";
 import { ProductCard } from "./product";
+import { SearchSuggest } from "./search-suggest";
+import { UsualCard } from "./usual-card";
 import { ButtonLink } from "./ui";
 
 /** Shortens long API category names for the round bubbles ("Burgers & Sandwiches" -> "Burgers"). */
@@ -21,26 +22,6 @@ const GROW: { href: string; icon: LucideIcon; title: string; body: string; cta: 
   { href: "/careers", icon: ChefHat, title: "Careers", body: "Kitchen and branch roles for people who love food and service.", cta: "See open roles" },
   { href: "/contact", icon: Store, title: "Visit our branches", body: "Collect your order from the branch nearest to you.", cta: "Find a branch" }
 ];
-
-function HeroSearch() {
-  const router = useRouter();
-  const [value, setValue] = useState("");
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    const term = value.trim();
-    router.push(term ? `/search?q=${encodeURIComponent(term)}` : "/menu");
-  }
-  return (
-    <form role="search" className="hero-search" onSubmit={submit}>
-      <label className="hero-search__field">
-        <Search aria-hidden />
-        <span className="sr-only">Search the menu</span>
-        <input type="search" value={value} onChange={(event) => setValue(event.target.value)} placeholder="What are you craving?" enterKeyHint="search" />
-      </label>
-      <button type="submit" className="hero-search__button">Search</button>
-    </form>
-  );
-}
 
 export function HomeView({ initial }: { initial: MenuData }) {
   const config = useConfig();
@@ -71,9 +52,11 @@ export function HomeView({ initial }: { initial: MenuData }) {
               ))}
             </nav>
           ) : null}
-          <HeroSearch />
+          <SearchSuggest variant="hero" placeholder="What are you craving?" />
         </div>
       </section>
+
+      <UsualCard />
 
       {recommended.length ? (
         <section className="container home-section" aria-labelledby="recommended-title">

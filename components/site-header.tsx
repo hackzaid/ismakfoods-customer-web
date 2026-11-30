@@ -1,46 +1,63 @@
 "use client";
 
-import { ChevronDown, MapPin, Search, ShoppingBag, User } from "lucide-react";
+import { ChevronDown, Loader2, LocateFixed, MapPin, ShoppingBag, User } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import { getPublicAssetUrl } from "@/lib/api";
 import { cartCount, cartTotal } from "@/lib/cart";
 import { formatPrice } from "@/lib/format";
+import { currentPosition, rankBranches } from "@/lib/geo";
 import { actions, useStore } from "@/lib/store";
 import { useBranch, useConfig } from "./config-context";
+import { SearchSuggest } from "./search-suggest";
 import { Option } from "./ui";
 
 function SearchBox({ className }: { className?: string }) {
-  const router = useRouter();
   const params = useSearchParams();
-  const [value, setValue] = useState(params.get("q") ?? "");
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    const term = value.trim();
-    router.push(term ? `/search?q=${encodeURIComponent(term)}` : "/");
-  }
-  return (
-    <form role="search" className={className} onSubmit={submit}>
-      <label className="search">
-        <Search aria-hidden />
-        <span className="sr-only">Search the menu</span>
-        <input type="search" value={value} onChange={(event) => setValue(event.target.value)} placeholder="Search the menu" enterKeyHint="search" />
-      </label>
-    </form>
-  );
+  return <SearchSuggest variant="header" className={className} initial={params.get("q") ?? ""} />;
 }
 
 function BranchSelect() {
   const config = useConfig();
   const branch = useBranch();
-  const { fulfilment } = useStore();
+  const { fulfilment, location } = useStore();
   const [open, setOpen] = useState(false);
+  const [locating, setLocating] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const branches = config?.branches ?? [];
   const canDeliver = config?.delivery !== false;
   const canPickup = config?.selfPickup !== false;
+  const ranked = location ? rankBranches(branches, location) : [];
+  const kmFor = (id: number) => ranked.find((match) => match.branch.id === id)?.km;
+
+  // Picks the nearest branch whose delivery radius reaches the customer; if none does, says so and offers pickup.
+  async function locateMe() {
+    setLocating(true);
+    setNote(null);
+    try {
+      const point = await currentPosition();
+      actions.setLocation(point);
+      const matches = rankBranches(branches, point);
+      const best = matches.find((match) => match.covers);
+      if (best) {
+        actions.setBranch(best.branch.id);
+        setNote(`${best.branch.name} delivers to you, about ${best.km.toFixed(1)} km away.`);
+      } else if (matches[0]) {
+        actions.setBranch(matches[0].branch.id);
+        if (canPickup) actions.setFulfilment("take_away");
+        setNote(`No branch delivers this far yet. ${matches[0].branch.name} is nearest, ${matches[0].km.toFixed(1)} km away${canPickup ? ", so we switched you to pickup" : ""}.`);
+      } else {
+        setNote("Branch locations are not set up yet. Pick a branch below.");
+      }
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "Your location could not be found.");
+    } finally {
+      setLocating(false);
+    }
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -74,14 +91,28 @@ function BranchSelect() {
               <button type="button" aria-pressed={fulfilment === "take_away"} onClick={() => actions.setFulfilment("take_away")}>Pickup</button>
             </div>
           ) : null}
+          {branches.some((entry) => entry.latitude != null) ? (
+            <div className="stack gap-xs">
+              <button type="button" className="btn btn--secondary btn--block" onClick={locateMe} disabled={locating} aria-busy={locating || undefined}>
+                {locating ? <Loader2 className="spin" aria-hidden /> : <LocateFixed aria-hidden />}
+                {locating ? "Finding you" : "Use my location"}
+              </button>
+              {note ? <p className="t-body-sm c-secondary" role="status">{note}</p> : null}
+            </div>
+          ) : null}
           {branches.length > 1 ? (
             <div className="stack gap-sm">
               <p className="t-label-md">Branch</p>
               <div className="option-list">
-                {branches.map((entry) => (
-                  <Option key={entry.id} type="radio" name="branch" checked={entry.id === branch.id} title={entry.name} description={entry.address || undefined}
-                    onChange={() => { actions.setBranch(entry.id); setOpen(false); }} />
-                ))}
+                {branches.map((entry) => {
+                  const km = kmFor(entry.id);
+                  const covers = ranked.find((match) => match.branch.id === entry.id)?.covers;
+                  const distance = km != null ? `${km.toFixed(1)} km away${covers === false ? ", outside delivery area" : ""}` : undefined;
+                  return (
+                    <Option key={entry.id} type="radio" name="branch" checked={entry.id === branch.id} title={entry.name} description={distance ?? (entry.address || undefined)}
+                      onChange={() => { actions.setBranch(entry.id); setOpen(false); }} />
+                  );
+                })}
               </div>
               <p className="t-body-sm c-tertiary">Changing branch empties your cart, because menus and prices differ by branch.</p>
             </div>
