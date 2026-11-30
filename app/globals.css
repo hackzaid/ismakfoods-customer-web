@@ -630,6 +630,7 @@ body:has(.mobile-cart-bar) .site-footer { padding-bottom: 120px; }
 /* ---------------- Phase 2 ---------------- */
 /* Search suggestions */
 .search-suggest { position: relative; }
+.search-suggest input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; display: none; }
 .search-suggest--hero { width: 100%; max-width: 640px; }
 .search-suggest__clear { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: 0; border-radius: 50%; background: none; color: var(--color-icon-secondary); }
 .search-suggest__clear:hover { background: var(--color-bg-muted); }
@@ -679,5 +680,6 @@ body:has(.mobile-cart-bar) .site-footer { padding-bottom: 120px; }
 
 /* Order again card on the homepage */
 .usual { display: flex; align-items: center; gap: var(--space-lg); padding: var(--space-lg) var(--space-xl); border: 1px solid var(--color-border-default); border-radius: var(--radius-xl); background: var(--color-bg-page); }
+.home-section--tight { padding-top: var(--space-2xl); padding-bottom: 0; }
 .usual__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 @media (max-width: 767px) { .usual { flex-direction: column; align-items: stretch; } }

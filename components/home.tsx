@@ -8,6 +8,7 @@ import { useConfig } from "./config-context";
 import { groupByCategory, useMenu, type MenuData } from "./menu-data";
 import { ProductCard } from "./product";
 import { SearchSuggest } from "./search-suggest";
+import { UsualCard } from "./usual-card";
 import { ButtonLink } from "./ui";
 
 /** Shortens long API category names for the round bubbles ("Burgers & Sandwiches" -> "Burgers"). */
@@ -54,6 +55,8 @@ export function HomeView({ initial }: { initial: MenuData }) {
           <SearchSuggest variant="hero" placeholder="What are you craving?" />
         </div>
       </section>
+
+      <UsualCard />
 
       {recommended.length ? (
         <section className="container home-section" aria-labelledby="recommended-title">

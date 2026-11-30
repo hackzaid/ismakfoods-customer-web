@@ -3,14 +3,14 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { loginWithPassword, registerWithOtp, registerWithSocialMedia, requestPhoneOtp, socialLogin, verifyPhoneOtp } from "@/lib/api";
+import { identifierType, loginWithPassword, registerWithOtp, registerWithSocialMedia, requestPasswordReset, requestPhoneOtp, resetPassword, socialLogin, verifyPhoneOtp, verifyResetCode } from "@/lib/api";
 import { FACEBOOK_APP_ID, GOOGLE_CLIENT_ID, requestFacebookProfile, requestGoogleProfile, type SocialProfile } from "@/lib/social";
 import { actions, useStore } from "@/lib/store";
 import { useConfig } from "./config-context";
 import { TopBar } from "./top-bar";
 import { Alert, Button, TextField } from "./ui";
 
-type Mode = "password" | "register" | "otp" | "verify" | "social";
+type Mode = "password" | "register" | "otp" | "verify" | "social" | "forgot" | "reset-code" | "reset-new";
 
 function safeNext(value: string | null) {
   return value && value.startsWith("/") && !value.startsWith("//") ? value : "/account";
@@ -60,6 +60,8 @@ export function SignInView() {
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [social, setSocial] = useState<SocialProfile | null>(null);
+  const [newPassword, setNewPassword] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -90,6 +92,18 @@ export function SignInView() {
     if (mode === "otp") void run("otp", async () => { await requestPhoneOtp(phone); setCode(""); setMode("verify"); });
     if (mode === "verify") void run("verify", () => verifyPhoneOtp(phone, code));
     if (mode === "social" && social) void run("social", () => registerWithSocialMedia(social.name, phone, social.email, social.medium));
+    if (mode === "forgot") void run("forgot", async () => { await requestPasswordReset(identifier); setCode(""); setMode("reset-code"); });
+    if (mode === "reset-code") void run("reset-code", async () => { await verifyResetCode(identifier, code); setMode("reset-new"); });
+    if (mode === "reset-new") {
+      if (newPassword.length < 8) { setError("Use at least 8 characters for your new password."); return; }
+      void run("reset-new", async () => {
+        await resetPassword(identifier, code, newPassword);
+        setPassword("");
+        setNewPassword("");
+        setNotice("Your password has been changed. Sign in with the new one.");
+        setMode("password");
+      });
+    }
   }
 
   async function continueWith(medium: "google" | "facebook") {
@@ -108,14 +122,17 @@ export function SignInView() {
     register: ["Create your account", "It takes a minute. You can order straight after."],
     otp: ["Sign in to place your order", "Enter your phone number and we will text you a 6-digit code."],
     verify: ["Enter the 6-digit code", `We sent it by SMS to ${phone}.`],
-    social: ["Add your phone number", `To finish creating your account for ${social?.email ?? "your email"}, add a phone number for order updates.`]
+    social: ["Add your phone number", `To finish creating your account for ${social?.email ?? "your email"}, add a phone number for order updates.`],
+    forgot: ["Reset your password", "Enter the email or phone number on your account and we will send you a reset code."],
+    "reset-code": ["Enter your reset code", `We sent it by ${identifierType(identifier) === "email" ? "email" : "SMS"} to ${identifier}.`],
+    "reset-new": ["Choose a new password", "Use at least 8 characters."]
   };
-  const submitLabel: Record<Mode, string> = { password: "Sign in", register: "Create account", otp: "Send code", verify: "Verify and continue", social: "Create account" };
+  const submitLabel: Record<Mode, string> = { password: "Sign in", register: "Create account", otp: "Send code", verify: "Verify and continue", social: "Create account", forgot: "Send reset code", "reset-code": "Continue", "reset-new": "Save new password" };
 
   if (ready && token) return null;
   return (
     <div className="page page--subtle">
-      <TopBar title={mode === "register" ? "Create account" : mode === "verify" ? "Verify your number" : "Sign in"} />
+      <TopBar title={mode === "register" ? "Create account" : mode === "verify" ? "Verify your number" : mode.startsWith("reset") || mode === "forgot" ? "Reset password" : "Sign in"} />
       <form className="auth" onSubmit={submit} noValidate>
         <div className="stack gap-sm">
           <h1 className="t-heading-lg">{titles[mode][0]}</h1>
@@ -127,6 +144,7 @@ export function SignInView() {
           <>
             <TextField label="Email or phone number" value={identifier} onChange={(event) => setIdentifier(event.target.value)} autoComplete="username" required />
             <TextField label="Password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required />
+            <button type="button" className="text-link" style={{ alignSelf: "flex-end", marginTop: -12 }} onClick={() => { setError(null); setNotice(null); setMode("forgot"); }}>Forgot password?</button>
           </>
         ) : null}
         {mode === "register" ? (
@@ -140,9 +158,16 @@ export function SignInView() {
           <TextField label="Phone number" type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="tel" placeholder="07XX XXX XXX" help="MTN and Airtel numbers supported" required />
         ) : null}
         {mode === "verify" ? <OtpInput value={code} onChange={setCode} /> : null}
+        {mode === "forgot" ? <TextField label="Email or phone number" value={identifier} onChange={(event) => setIdentifier(event.target.value)} autoComplete="username" required /> : null}
+        {mode === "reset-code" ? <TextField label="Reset code" value={code} onChange={(event) => setCode(event.target.value.trim())} inputMode="numeric" autoComplete="one-time-code" required /> : null}
+        {mode === "reset-new" ? <TextField label="New password" type="password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} autoComplete="new-password" help="At least 8 characters" required /> : null}
+        {notice && mode === "password" ? <Alert tone="success" title={notice} /> : null}
 
         {error ? <Alert tone="danger" title={error} /> : null}
-        <Button type="submit" size="lg" block loading={busy === mode} disabled={mode === "verify" && code.length < 6}>{submitLabel[mode]}</Button>
+        <Button type="submit" size="lg" block loading={busy === mode} disabled={(mode === "verify" && code.length < 6) || (mode === "reset-code" && code.length < 4)}>{submitLabel[mode]}</Button>
+        {mode === "forgot" || mode === "reset-code" || mode === "reset-new" ? (
+          <button type="button" className="text-link" style={{ alignSelf: "center" }} onClick={() => { setError(null); setMode("password"); }}>Back to sign in</button>
+        ) : null}
 
         {mode === "password" || mode === "otp" ? (
           <>

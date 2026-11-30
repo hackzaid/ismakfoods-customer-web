@@ -5,7 +5,8 @@ import { useEffect } from "react";
 
 /** A next/image that fades in once the photo has loaded, over the muted placeholder behind it. */
 export function SmoothImage({ className, alt, ...props }: ImageProps) {
-  return <Image {...props} alt={alt} className={["smooth-img", className].filter(Boolean).join(" ")} />;
+  // The fade controller can mark a photo loaded before this part of the page hydrates; that attribute is expected.
+  return <Image {...props} alt={alt} className={["smooth-img", className].filter(Boolean).join(" ")} suppressHydrationWarning />;
 }
 
 /**
