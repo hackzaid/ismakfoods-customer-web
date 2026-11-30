@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import type { AppConfig, PaymentGateway } from "./api";
 
 export type PaymentChoice = {
-  key: "cash_on_delivery" | "offline_payment" | "mobile_money" | "card";
+  key: "cash_on_delivery" | "offline_payment" | "mobile_money" | "card" | "wallet";
   label: string;
   description: string;
   digital: boolean;
@@ -11,7 +11,7 @@ export type PaymentChoice = {
 };
 
 /** Customer-facing copy. The API's own descriptions are written for staff, so they are not shown. */
-const COPY: Record<PaymentChoice["key"], { label: string; description: string }> = {
+const COPY: Record<Exclude<PaymentChoice["key"], "wallet">, { label: string; description: string }> = {
   mobile_money: { label: "Mobile money", description: "MTN or Airtel. Approve the prompt on your phone." },
   card: { label: "Card", description: "Visa or Mastercard on a secure payment page." },
   cash_on_delivery: { label: "Cash on delivery", description: "Pay the rider, or pay at the counter for pickup." },

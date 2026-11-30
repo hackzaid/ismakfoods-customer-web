@@ -9,6 +9,7 @@ import { groupByCategory, useMenu, type MenuData } from "./menu-data";
 import { ProductCard } from "./product";
 import { SearchSuggest } from "./search-suggest";
 import { UsualCard } from "./usual-card";
+import { FavouritesRow, Promotions } from "./home-extras";
 import { ButtonLink } from "./ui";
 
 /** Shortens long API category names for the round bubbles ("Burgers & Sandwiches" -> "Burgers"). */
@@ -57,6 +58,10 @@ export function HomeView({ initial }: { initial: MenuData }) {
       </section>
 
       <UsualCard />
+
+      <Promotions />
+
+      <FavouritesRow />
 
       {recommended.length ? (
         <section className="container home-section" aria-labelledby="recommended-title">
