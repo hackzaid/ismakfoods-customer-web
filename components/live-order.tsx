@@ -42,23 +42,23 @@ export function useTrackedOrder(token: string | null, orderId: number) {
 }
 
 /** The rider's position while the order is out, every 12 s. */
-function useRiderPosition(order: TrackedOrder | null) {
+function useRiderPosition(token: string, order: TrackedOrder | null) {
   const [position, setPosition] = useState<GeoPoint | null>(null);
   const live = order?.status === "out_for_delivery" && order.orderType === "delivery" && order.rider;
   const orderId = order?.id;
   const riderId = order?.rider?.id;
   const poll = useCallback(async () => {
     if (!orderId || !riderId) return;
-    const next = await fetchRiderLocation(orderId, riderId).catch(() => null);
+    const next = await fetchRiderLocation(token, orderId, riderId).catch(() => null);
     if (next) setPosition({ latitude: next.latitude, longitude: next.longitude });
-  }, [orderId, riderId]);
+  }, [token, orderId, riderId]);
   usePolling(poll, live ? 12000 : null);
   return live ? position : null;
 }
 
 /** ETA, map and rider for an active order. Renders nothing once the order is finished. */
 export function LiveOrderPanel({ token, order }: { token: string; order: TrackedOrder }) {
-  const rider = useRiderPosition(order);
+  const rider = useRiderPosition(token, order);
   const eta = estimate(order, rider);
   const [chatOpen, setChatOpen] = useState(false);
   if (!ACTIVE_STATUSES.has(order.status)) return null;

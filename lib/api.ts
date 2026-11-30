@@ -1333,8 +1333,9 @@ export async function fetchTrackedOrder(token: string, orderId: number): Promise
 }
 
 /** The rider's last reported position for this order, or null before the first report. */
-export async function fetchRiderLocation(orderId: number, riderId: number): Promise<(GeoPoint & { at: string | null }) | null> {
-  const response = await apiRequest<unknown>("/delivery-man/last-location", { query: { order_id: orderId, deliveryman_id: riderId } });
+export async function fetchRiderLocation(token: string, orderId: number, riderId: number): Promise<(GeoPoint & { at: string | null }) | null> {
+  // The API only shows the rider to the order's owner, so this needs the customer's token.
+  const response = await apiRequest<unknown>("/delivery-man/last-location", { token, query: { order_id: orderId, deliveryman_id: riderId } });
   const record = getPayload(response);
   const latitude = coordinate(record.latitude);
   const longitude = coordinate(record.longitude);
