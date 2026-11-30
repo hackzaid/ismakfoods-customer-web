@@ -2,8 +2,10 @@ import type { Metadata, Viewport } from "next";
 import { Plus_Jakarta_Sans } from "next/font/google";
 import { Suspense } from "react";
 import "./globals.css";
-import { CartDrawer, Toast } from "@/components/cart";
+import { CartDrawer, CartPrefetch, MobileCartBar, Toast } from "@/components/cart";
 import { ConfigProvider } from "@/components/config-context";
+import { PageTransition } from "@/components/page-transition";
+import { ImageFadeController } from "@/components/smooth-image";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { getConfig, getPublicAssetUrl } from "@/lib/api";
@@ -42,12 +44,15 @@ export default async function RootLayout({ children, modal }: Readonly<{ childre
                 <h1 className="t-heading-xl">Online ordering is paused</h1>
                 <p className="t-body-lg c-secondary">We are updating the website and will be back shortly.{config.phone ? ` You can still order by calling ${config.phone}.` : ""}</p>
               </div>
-            ) : children}
+            ) : <PageTransition>{children}</PageTransition>}
           </main>
           <SiteFooter config={config} />
           {modal}
+          <MobileCartBar />
+          <CartPrefetch />
           <CartDrawer />
           <Toast />
+          <ImageFadeController />
         </ConfigProvider>
       </body>
     </html>

@@ -100,11 +100,11 @@ export function SiteHeader() {
   const name = config?.restaurantName ?? "Ismak Foods";
   const isHome = usePathname() === "/";
   return (
-    <header className="site-header">
+    <header className="site-header" style={{ viewTransitionName: "site-header" }}>
       <div className="container">
         <div className="site-header__bar">
           <Link href="/" className="site-header__logo" aria-label={`${name} menu`}>
-            {logo ? <Image src={logo} alt={name} width={88} height={40} unoptimized priority /> : <span className="t-heading-sm">{name}</span>}
+            {logo ? <Image src={logo} alt={name}  width={88} height={40} sizes="88px" priority /> : <span className="t-heading-sm">{name}</span>}
           </Link>
           <BranchSelect />
           {isHome ? <span className="site-header__spacer" /> : <SearchBox className="site-header__search site-header__search-desktop" />}
@@ -114,11 +114,11 @@ export function SiteHeader() {
             <Link href={token ? "/account" : "/sign-in?next=/account"} className="icon-btn" aria-label={token ? "Your account" : "Sign in"}><User aria-hidden /></Link>
             <Link href="/cart" className="icon-btn site-header__cart-icon" aria-label={`Cart, ${count} item${count === 1 ? "" : "s"}`}>
               <ShoppingBag aria-hidden />
-              {count ? <span className="count-dot" aria-hidden>{count}</span> : null}
+              {count ? <span key={count} className="count-dot bump" aria-hidden>{count}</span> : null}
             </Link>
             <button type="button" className="btn btn--primary cart-button" onClick={() => actions.openCart(true)} aria-label={`Open cart, ${count} item${count === 1 ? "" : "s"}, ${formatPrice(config, cartTotal(cart))}`}>
               <ShoppingBag aria-hidden />
-              Cart{count ? ` · ${count}` : ""}
+              Cart{count ? <> · <span key={count} className="bump">{count}</span></> : null}
             </button>
           </div>
         </div>

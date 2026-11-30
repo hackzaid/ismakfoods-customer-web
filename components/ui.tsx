@@ -2,7 +2,7 @@
 
 import { AlertCircle, Check, CheckCircle2, Info, Loader2, Minus, Plus, XCircle, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
+import { useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type Ref, type TextareaHTMLAttributes } from "react";
 
 type ButtonVariant = "primary" | "secondary" | "ghost";
 
@@ -39,7 +39,7 @@ export function ButtonLink({ href, variant = "primary", size = "md", block, icon
 }
 
 export function IconButton({ icon: Icon, label, variant = "ghost", count, className, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & {
-  icon: LucideIcon; label: string; variant?: "ghost" | "secondary"; count?: number;
+  icon: LucideIcon; label: string; variant?: "ghost" | "secondary"; count?: number; ref?: Ref<HTMLButtonElement>;
 }) {
   return (
     <button type="button" aria-label={label} className={["icon-btn", variant === "secondary" && "icon-btn--secondary", className].filter(Boolean).join(" ")} {...rest}>

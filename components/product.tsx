@@ -1,7 +1,7 @@
 "use client";
 
 import { Plus } from "lucide-react";
-import Image from "next/image";
+import { SmoothImage } from "./smooth-image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -39,7 +39,7 @@ export function ProductCard({ product, priority }: { product: Product; priority?
       </div>
       <div className="product-card__media">
         {product.imageUrl ? (
-          <Image className="product-card__image" src={product.imageUrl} alt="" width={400} height={300} unoptimized priority={priority} />
+          <SmoothImage className="product-card__image" src={product.imageUrl} alt="" width={400} height={300} sizes="(max-width: 767px) 96px, (max-width: 1279px) 33vw, 302px" priority={priority} />
         ) : <span className="product-card__image" />}
         {product.available ? addButton("") : null}
       </div>
@@ -115,6 +115,6 @@ export function ProductDetail({ product, onAdded }: { product: Product; onAdded:
 
 export function ProductPhoto({ product }: { product: Product }) {
   return product.imageUrl
-    ? <Image className="product-detail__photo" src={product.imageUrl} alt={product.name} width={800} height={600} unoptimized priority />
+    ? <SmoothImage className="product-detail__photo" src={product.imageUrl} alt={product.name} width={800} height={600} sizes="(max-width: 1023px) 100vw, 45vw" priority />
     : <div className="product-detail__photo" />;
 }
