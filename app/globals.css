@@ -626,3 +626,58 @@ body:has(.mobile-cart-bar) .site-footer { padding-bottom: 120px; }
 @media (hover: hover) { .product-card:hover { box-shadow: 0 2px 10px rgb(28 26 24 / 0.06); } }
 ::view-transition-new(.fade-in) { animation: var(--duration-enter) var(--ease-out) both vt-fade-in; }
 ::view-transition-old(.fade-out) { animation: var(--duration-exit) var(--ease-in) both vt-fade-out; }
+
+/* ---------------- Phase 2 ---------------- */
+/* Search suggestions */
+.search-suggest { position: relative; }
+.search-suggest--hero { width: 100%; max-width: 640px; }
+.search-suggest__clear { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: 0; border-radius: 50%; background: none; color: var(--color-icon-secondary); }
+.search-suggest__clear:hover { background: var(--color-bg-muted); }
+.search-suggest__clear svg { width: 16px; height: 16px; }
+.search-suggest__list {
+  position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 60; margin: 0; padding: var(--space-xs); list-style: none;
+  background: var(--color-bg-page); border: 1px solid var(--color-border-default); border-radius: var(--radius-lg); box-shadow: var(--elevation-overlay);
+  animation: var(--duration-enter) var(--ease-out) both suggest-in; text-align: left; color: var(--color-text-primary);
+}
+.search-suggest--hero .search-suggest__list { right: 0; }
+@keyframes suggest-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.search-suggest__item { display: flex; align-items: center; gap: var(--space-md); padding: 10px var(--space-md); border-radius: var(--radius-md); cursor: pointer; }
+.search-suggest__item[aria-selected="true"] { background: var(--color-bg-muted); }
+.search-suggest__item > svg { width: 16px; height: 16px; color: var(--color-icon-secondary); flex: none; }
+.search-suggest__item > span:first-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-suggest__tag { font-size: 12px; color: var(--color-text-tertiary); }
+
+/* Filter chips and dietary labels */
+.diet-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); padding-top: var(--space-md); }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 var(--space-md); border-radius: var(--radius-full); border: 1px solid var(--color-border-strong); background: var(--color-bg-page); font-weight: 600; color: var(--color-text-primary); transition: background-color 120ms ease, border-color 120ms ease; }
+.chip svg { width: 16px; height: 16px; color: var(--green-600); }
+.chip[aria-pressed="true"] { background: var(--color-bg-success-subtle); border-color: var(--green-600); color: var(--color-text-success); }
+.diet-labels { display: flex; gap: var(--space-xs); flex-wrap: wrap; }
+.diet-label { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--color-text-success); }
+.diet-label svg { width: 12px; height: 12px; }
+.product-card--unavailable .diet-label { color: var(--color-text-disabled); }
+
+/* Checkout: when, coupon, location */
+.slot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: var(--space-sm); }
+.slot { height: 40px; border-radius: var(--radius-md); border: 1px solid var(--color-border-strong); background: var(--color-bg-page); font-weight: 600; font-variant-numeric: tabular-nums; }
+.slot[aria-pressed="true"] { border: 2px solid var(--color-border-focus); background: var(--color-bg-brand-subtle); }
+.coupon-row { display: flex; gap: var(--space-sm); align-items: flex-end; }
+.coupon-row .field { flex: 1; }
+.coupon-chips { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
+.coupon-chip { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--space-sm) var(--space-md); border: 1px dashed var(--color-border-brand, var(--red-600)); border-radius: var(--radius-md); background: var(--color-bg-brand-subtle); text-align: left; }
+.coupon-chip strong { font-size: 14px; letter-spacing: 0.4px; }
+.coupon-chip span { font-size: 12px; color: var(--color-text-secondary); }
+.coupon-applied { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); padding: var(--space-md) var(--space-lg); border-radius: var(--radius-lg); background: var(--color-bg-success-subtle); color: var(--color-text-success); font-weight: 600; }
+.summary__row--saving dd { color: var(--color-text-success); }
+
+/* Cart: frequently bought together */
+.pairings { display: flex; flex-direction: column; gap: var(--space-sm); }
+.pairing { display: flex; align-items: center; gap: var(--space-md); padding: var(--space-sm); border: 1px solid var(--color-border-default); border-radius: var(--radius-lg); background: var(--color-bg-page); }
+.pairing__image { width: 48px; height: 48px; border-radius: var(--radius-md); object-fit: cover; background: var(--color-bg-muted); flex: none; }
+.pairing__text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pairing__text span:first-child { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Order again card on the homepage */
+.usual { display: flex; align-items: center; gap: var(--space-lg); padding: var(--space-lg) var(--space-xl); border: 1px solid var(--color-border-default); border-radius: var(--radius-xl); background: var(--color-bg-page); }
+.usual__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+@media (max-width: 767px) { .usual { flex-direction: column; align-items: stretch; } }

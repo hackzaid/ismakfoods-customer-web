@@ -30,6 +30,10 @@ export type Branch = {
   name: string;
   address?: string;
   preparationTime?: number;
+  latitude?: number | null;
+  longitude?: number | null;
+  /** Delivery radius in kilometres. */
+  coverageKm?: number | null;
 };
 
 export type PaymentGateway = {
@@ -106,6 +110,9 @@ export type AppConfig = {
   openTime?: string | null;
   closeTime?: string | null;
   maintenance: boolean;
+  vegLabels: boolean;
+  halalLabels: boolean;
+  scheduleSlotMinutes: number;
   paymentGatewayContract?: PaymentGatewayContract;
   customerPaymentOptions?: CustomerPaymentOptionsContract;
 };
@@ -150,6 +157,8 @@ export type Product = {
   categoryIds: number[];
   available: boolean;
   recommended: boolean;
+  veg: boolean;
+  halal: boolean;
 };
 
 export type Category = {
@@ -176,7 +185,14 @@ export type Address = {
   contactName: string;
   contactPhone: string;
   isDefault: boolean;
+  latitude?: number | null;
+  longitude?: number | null;
 };
+
+/** "YYYY-MM-DD" in the device's own time zone (toISOString would use UTC and can be a day off). */
+export function localDate(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
 
 export type CartLinePayload = {
   product_id: number;
@@ -478,7 +494,10 @@ export function normalizeConfig(raw: unknown): AppConfig {
         id: number(entry.id),
         name: text(entry.name, "Branch"),
         address: text(entry.address),
-        preparationTime: number(entry.preparation_time, 30)
+        preparationTime: number(entry.preparation_time, 30),
+        latitude: Number.isFinite(Number.parseFloat(String(entry.latitude))) ? Number.parseFloat(String(entry.latitude)) : null,
+        longitude: Number.isFinite(Number.parseFloat(String(entry.longitude))) ? Number.parseFloat(String(entry.longitude)) : null,
+        coverageKm: number(entry.coverage, 0) || null
       }))
       .filter((branch) => branch.id > 0),
     socialLogin: {
@@ -501,6 +520,9 @@ export function normalizeConfig(raw: unknown): AppConfig {
     openTime: text(record.restaurant_open_time) || null,
     closeTime: text(record.restaurant_close_time) || null,
     maintenance: bool(record.maintenance_mode),
+    vegLabels: bool(record.is_veg_non_veg_active),
+    halalLabels: bool(record.halal_tag_status),
+    scheduleSlotMinutes: number(record.schedule_order_slot_duration, 0),
     paymentGatewayContract: normalizePaymentGatewayContract(record.payment_gateway_contract),
     customerPaymentOptions: normalizeCustomerPaymentOptions(record.customer_payment_options)
   };
@@ -552,6 +574,8 @@ export function normalizeProduct(raw: unknown, config: AppConfig): Product {
       .map((entry) => number(getPayload(entry).id ?? entry))
       .filter((id) => id > 0),
     recommended: bool(record.is_recommended),
+    veg: text(record.product_type) === "veg",
+    halal: bool(branchProduct.halal_status ?? record.halal_status),
     available: Object.keys(branchProduct).length ? bool(branchProduct.is_available ?? 1) && number(record.status, 1) === 1 : number(record.status, 1) === 1
   };
 }
@@ -854,25 +878,186 @@ export async function fetchAddresses(token: string): Promise<Address[]> {
       address: text(record.address),
       contactName: text(record.contact_person_name),
       contactPhone: text(record.contact_person_number),
-      isDefault: bool(record.is_default)
+      isDefault: bool(record.is_default),
+      latitude: Number.isFinite(Number.parseFloat(text(record.latitude))) ? Number.parseFloat(text(record.latitude)) : null,
+      longitude: Number.isFinite(Number.parseFloat(text(record.longitude))) ? Number.parseFloat(text(record.longitude)) : null
     };
   });
 }
 
-export async function addAddress(token: string, input: Omit<Address, "id" | "isDefault">): Promise<void> {
-  await apiRequest<unknown>("/customer/address/add", {
-    method: "POST",
-    token,
-    body: {
-      address_type: input.label,
-      address: input.address,
-      contact_person_name: input.contactName,
-      contact_person_number: input.contactPhone,
-      latitude: null,
-      longitude: null,
-      is_default: 0
-    }
+export type AddressInput = {
+  label: string;
+  address: string;
+  contactName: string;
+  contactPhone: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  makeDefault?: boolean;
+};
+
+function addressBody(input: AddressInput) {
+  const body: Record<string, unknown> = {
+    address_type: input.label,
+    address: input.address,
+    contact_person_name: input.contactName,
+    contact_person_number: input.contactPhone,
+    latitude: input.latitude ?? null,
+    longitude: input.longitude ?? null
+  };
+  // The API clears the current default whenever `is_default` is present at all, so only send it to set one.
+  if (input.makeDefault) body.is_default = 1;
+  return body;
+}
+
+export async function addAddress(token: string, input: AddressInput): Promise<void> {
+  await apiRequest<unknown>("/customer/address/add", { method: "POST", token, body: addressBody(input) });
+}
+
+export async function updateAddress(token: string, id: number, input: AddressInput): Promise<void> {
+  await apiRequest<unknown>(`/customer/address/update/${id}`, { method: "PUT", token, body: addressBody(input) });
+}
+
+export async function deleteAddress(token: string, id: number): Promise<void> {
+  await apiRequest<unknown>("/customer/address/delete", { method: "DELETE", token, query: { address_id: id } });
+}
+
+/* ---------------- Search ---------------- */
+
+export async function fetchSearchSuggestions(term: string, branchId?: number | null): Promise<string[]> {
+  const raw = await apiRequest<unknown>("/products/search-suggestion", { branchId, query: { name: term }, timeoutMs: 8000 });
+  return asArray(raw).map((entry) => text(entry)).filter(Boolean).slice(0, 8);
+}
+
+export async function fetchPopularTags(): Promise<string[]> {
+  const raw = await apiRequest<unknown>("/tag/popular", { timeoutMs: 8000 });
+  return asArray(raw).map((entry) => text(entry)).filter(Boolean).slice(0, 8);
+}
+
+/* ---------------- Cart suggestions and re-order ---------------- */
+
+export async function fetchFrequentlyBought(config: AppConfig, branchId?: number | null): Promise<Product[]> {
+  const raw = await apiRequest<unknown>("/products/frequently-bought", { branchId, query: { limit: 12, offset: 1 }, timeoutMs: 10000 });
+  const payload = getPayload(raw);
+  return asArray(payload.products).map((entry) => normalizeProduct(entry, config)).filter((product) => product.id > 0);
+}
+
+export type ReorderLine = { productId: number; quantity: number; hadOptions: boolean };
+
+/** What an earlier order contained, and the same dishes as they are on the menu now. */
+export async function fetchReorder(token: string, orderId: number, config: AppConfig, branchId?: number | null): Promise<{ lines: ReorderLine[]; products: Product[] }> {
+  const [detailsRaw, reorderRaw] = await Promise.all([
+    apiRequest<unknown>("/customer/order/details", { token, query: { order_id: orderId } }),
+    apiRequest<unknown>("/products/re-order", { method: "POST", token, branchId, body: { order_id: orderId } })
+  ]);
+  const lines = asArray(detailsRaw).map((entry) => {
+    const record = getPayload(entry);
+    const addOns = asArray(record.add_on_ids);
+    const variations = asArray(record.variation ?? record.variations);
+    return { productId: number(record.product_id), quantity: Math.max(1, number(record.quantity, 1)), hadOptions: addOns.length > 0 || variations.length > 0 };
+  }).filter((line) => line.productId > 0);
+  const products = asArray(getPayload(reorderRaw).products).map((entry) => normalizeProduct(entry, config)).filter((product) => product.id > 0);
+  return { lines, products };
+}
+
+/* ---------------- Coupons ---------------- */
+
+export type Coupon = {
+  code: string;
+  title: string;
+  discountType: "percent" | "amount";
+  discount: number;
+  maxDiscount: number;
+  minPurchase: number;
+};
+
+function normalizeCoupon(raw: unknown): Coupon {
+  const record = getPayload(raw);
+  return {
+    code: text(record.code),
+    title: text(record.title, text(record.code)),
+    discountType: text(record.discount_type) === "percent" ? "percent" : "amount",
+    discount: number(record.discount),
+    maxDiscount: number(record.max_discount),
+    minPurchase: number(record.min_purchase)
+  };
+}
+
+export async function fetchCoupons(token: string, amount: number): Promise<{ available: Coupon[]; unavailable: Coupon[] }> {
+  const raw = getPayload(await apiRequest<unknown>("/coupon/list", { token, query: { amount } }));
+  return { available: asArray(raw.available).map(normalizeCoupon).filter((c) => c.code), unavailable: asArray(raw.unavailable).map(normalizeCoupon).filter((c) => c.code) };
+}
+
+export async function applyCoupon(token: string, code: string): Promise<Coupon> {
+  return normalizeCoupon(await apiRequest<unknown>("/coupon/apply", { token, query: { code: code.trim() } }));
+}
+
+/** The saving a coupon gives on a subtotal: a percentage capped at max_discount, or a fixed amount. */
+export function couponDiscount(coupon: Coupon | null, subtotal: number): number {
+  if (!coupon || subtotal < coupon.minPurchase) return 0;
+  const raw = coupon.discountType === "percent" ? (subtotal * coupon.discount) / 100 : coupon.discount;
+  const capped = coupon.discountType === "percent" && coupon.maxDiscount > 0 ? Math.min(raw, coupon.maxDiscount) : raw;
+  return Math.max(0, Math.min(Math.round(capped), subtotal));
+}
+
+/* ---------------- Managing an order ---------------- */
+
+export async function cancelOrder(token: string, orderId: number): Promise<void> {
+  await apiRequest<unknown>("/customer/order/cancel", { method: "PUT", token, body: { order_id: orderId, _method: "put" } });
+}
+
+export async function changeOrderPaymentMethod(token: string, orderId: number, paymentMethod: string): Promise<void> {
+  await apiRequest<unknown>("/customer/order/payment-method", { method: "PUT", token, body: { order_id: orderId, payment_method: paymentMethod } });
+}
+
+/* ---------------- Password reset ---------------- */
+
+export function identifierType(value: string): "email" | "phone" {
+  return value.includes("@") ? "email" : "phone";
+}
+
+export async function requestPasswordReset(identifier: string): Promise<void> {
+  await apiRequest<unknown>("/auth/forgot-password", { method: "POST", body: { email_or_phone: identifier.trim(), type: identifierType(identifier) } });
+}
+
+export async function verifyResetCode(identifier: string, code: string): Promise<void> {
+  await apiRequest<unknown>("/auth/verify-token", { method: "POST", body: { email_or_phone: identifier.trim(), reset_token: code.trim() } });
+}
+
+export async function resetPassword(identifier: string, code: string, password: string): Promise<void> {
+  await apiRequest<unknown>("/auth/reset-password", {
+    method: "PUT",
+    body: { email_or_phone: identifier.trim(), reset_token: code.trim(), type: identifierType(identifier), password, confirm_password: password }
   });
+}
+
+/* ---------------- Address search (Google Places through the API) ---------------- */
+
+export type PlaceSuggestion = { placeId: string; label: string };
+
+/** Returns [] whenever the API's map key is not set up, so callers can hide the feature. */
+export async function searchPlaces(term: string): Promise<PlaceSuggestion[]> {
+  try {
+    const raw = getPayload(await apiRequest<unknown>("/mapapi/place-api-autocomplete", { query: { search_text: term }, timeoutMs: 8000 }));
+    return asArray(raw.suggestions)
+      .map((entry) => getPayload(getPayload(entry).placePrediction))
+      .map((prediction) => ({ placeId: text(prediction.placeId), label: text(getPayload(prediction.text).text) }))
+      .filter((place) => place.placeId && place.label)
+      .slice(0, 5);
+  } catch {
+    return [];
+  }
+}
+
+export async function placeDetails(placeId: string): Promise<{ address: string; latitude: number; longitude: number } | null> {
+  try {
+    const raw = getPayload(await apiRequest<unknown>("/mapapi/place-api-details", { query: { placeid: placeId }, timeoutMs: 8000 }));
+    const location = getPayload(raw.location);
+    const latitude = number(location.latitude, Number.NaN), longitude = number(location.longitude, Number.NaN);
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+    return { address: text(raw.formattedAddress ?? getPayload(raw.displayName).text), latitude, longitude };
+  } catch {
+    return null;
+  }
 }
 
 export async function placeOrder(input: {
@@ -884,19 +1069,32 @@ export async function placeOrder(input: {
   orderType: "delivery" | "take_away";
   deliveryAddressId?: number | null;
   orderNote?: string;
+  /** Omitted = as soon as possible. Otherwise the slot start, "HH:MM", on `scheduledDate`. */
+  scheduledTime?: string | null;
+  scheduledDate?: string | null;
+  distanceKm?: number | null;
+  coupon?: { code: string; title: string; discount: number } | null;
 }): Promise<OrderPlacementResult> {
+  const scheduled = Boolean(input.scheduledTime && input.scheduledDate);
   const body: Record<string, unknown> = {
     cart: input.cart,
+    // The amount after any coupon, before delivery: the API adds its own delivery charge.
     order_amount: input.orderAmount,
     payment_method: input.paymentMethod,
     order_type: input.orderType,
     branch_id: input.branchId,
-    delivery_time: "now",
-    delivery_date: new Date().toISOString().slice(0, 10),
-    distance: 2,
+    delivery_time: scheduled ? input.scheduledTime : "now",
+    delivery_date: scheduled ? input.scheduledDate : localDate(new Date()),
+    // Used only when the branch charges by distance; 2 km stays the fallback when the address has no coordinates.
+    distance: input.distanceKm != null ? Math.round(input.distanceKm * 10) / 10 : 2,
     is_partial: 0,
     order_note: input.orderNote ?? ""
   };
+  if (input.coupon && input.coupon.discount > 0) {
+    body.coupon_code = input.coupon.code;
+    body.coupon_discount_amount = input.coupon.discount;
+    body.coupon_discount_title = input.coupon.title;
+  }
 
   if (input.orderType === "delivery" && input.deliveryAddressId) {
     body.delivery_address_id = input.deliveryAddressId;

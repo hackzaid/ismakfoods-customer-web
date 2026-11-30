@@ -1,14 +1,15 @@
 "use client";
 
-import { CheckCircle2, ShoppingBag, Trash2, X } from "lucide-react";
+import { CheckCircle2, Plus, ShoppingBag, Trash2, X } from "lucide-react";
 import { SmoothImage } from "./smooth-image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { fetchFrequentlyBought, type Product } from "@/lib/api";
 import { cartCount, cartTotal, lineUnitPrice, selectionSummary, type CartLine } from "@/lib/cart";
 import { formatPrice, pluralize } from "@/lib/format";
 import { actions, useStore } from "@/lib/store";
-import { useConfig } from "./config-context";
+import { useBranch, useConfig } from "./config-context";
 import { ButtonLink, IconButton, QuantityStepper } from "./ui";
 
 export function CartLineItem({ line, readOnly }: { line: CartLine; readOnly?: boolean }) {
@@ -34,17 +35,59 @@ export function CartLineItem({ line, readOnly }: { line: CartLine; readOnly?: bo
   );
 }
 
-export function OrderSummary({ count, subtotal, delivery, total }: { count: number; subtotal: number; delivery: string; total: number }) {
+export function OrderSummary({ count, subtotal, delivery, total, saving }: {
+  count: number; subtotal: number; delivery: string; total: number; saving?: { label: string; amount: number };
+}) {
   const config = useConfig();
   return (
     <section className="summary" aria-label="Order summary">
       <h2 className="t-heading-sm">Order summary</h2>
       <dl>
         <div className="summary__row"><dt>Subtotal ({pluralize(count, "item")})</dt><dd>{formatPrice(config, subtotal)}</dd></div>
+        {saving ? <div className="summary__row summary__row--saving"><dt>{saving.label}</dt><dd>−{formatPrice(config, saving.amount)}</dd></div> : null}
         <div className="summary__row"><dt>Delivery</dt><dd>{delivery}</dd></div>
       </dl>
       <div className="summary__divider" />
       <div className="summary__total"><span>Total</span><span className="t-price-lg">{formatPrice(config, total)}</span></div>
+    </section>
+  );
+}
+
+/**
+ * "Goes well with": dishes the API says are often bought together, minus what is already in the cart,
+ * anything unavailable, and anything that needs options chosen first (those belong on the dish page).
+ */
+export function Pairings() {
+  const config = useConfig();
+  const branch = useBranch();
+  const { cart } = useStore();
+  const [products, setProducts] = useState<Product[]>([]);
+  useEffect(() => {
+    if (!config) return;
+    let alive = true;
+    fetchFrequentlyBought(config, branch?.id).then((items) => alive && setProducts(items)).catch(() => undefined);
+    return () => { alive = false; };
+  }, [config, branch?.id]);
+  const inCart = new Set(cart.map((line) => line.product.id));
+  const picks = products
+    .filter((product) => product.available && !inCart.has(product.id) && !product.variations.some((group) => group.required || group.min > 0))
+    .slice(0, 3);
+  if (!picks.length || !cart.length) return null;
+  return (
+    <section className="stack gap-sm" aria-label="Goes well with your order">
+      <h3 className="t-label-md c-secondary">Goes well with your order</h3>
+      <div className="pairings">
+        {picks.map((product) => (
+          <div className="pairing" key={product.id}>
+            {product.imageUrl ? <SmoothImage className="pairing__image" src={product.imageUrl} alt="" width={48} height={48} sizes="48px" /> : <span className="pairing__image" />}
+            <div className="pairing__text">
+              <span>{product.name}</span>
+              <span className="t-body-sm c-secondary">{formatPrice(config, product.discountPrice ?? product.price)}</span>
+            </div>
+            <IconButton icon={Plus} variant="secondary" label={`Add ${product.name}`} onClick={() => actions.addLine(product, {}, 1)} />
+          </div>
+        ))}
+      </div>
     </section>
   );
 }
@@ -92,6 +135,7 @@ export function CartDrawer() {
           {cart.length ? (
             <>
               <div>{cart.map((line) => <CartLineItem key={line.key} line={line} />)}</div>
+              <Pairings />
               <OrderSummary count={count} subtotal={subtotal} delivery="Calculated at checkout" total={subtotal} />
             </>
           ) : <EmptyCart />}

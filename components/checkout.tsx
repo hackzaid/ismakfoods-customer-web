@@ -4,12 +4,14 @@ import { Clock, Plus, Smartphone, Store, Truck, XCircle, CheckCircle2 } from "lu
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
-import { addAddress, fetchAddresses, fetchPaymentStatus, initiatePayment, placeOrder, type Address } from "@/lib/api";
+import { addAddress, changeOrderPaymentMethod, couponDiscount, fetchAddresses, fetchPaymentStatus, initiatePayment, localDate, placeOrder, type Address, type Coupon } from "@/lib/api";
+import { branchDistance, rankBranches } from "@/lib/geo";
 import { cartCount, cartPayload, cartTotal } from "@/lib/cart";
 import { formatPrice } from "@/lib/format";
 import { activeGateway, clearPendingCheckout, paymentChoices, savePendingCheckout, usePendingCheckout, type PendingCheckout } from "@/lib/payments";
 import { actions, useStore } from "@/lib/store";
-import { CartLineItem, EmptyCart, OrderSummary } from "./cart";
+import { CartLineItem, EmptyCart, OrderSummary, Pairings } from "./cart";
+import { AddressFields, CouponBox, EMPTY_ADDRESS, validateAddress, WhenPicker, type When } from "./checkout-parts";
 import { useBranch, useConfig } from "./config-context";
 import { TopBar } from "./top-bar";
 import { Alert, Badge, Button, ButtonLink, Option, TextArea, TextField } from "./ui";
@@ -51,6 +53,7 @@ export function CartView() {
                 </div>
               ) : null}
               <div>{cart.map((line) => <CartLineItem key={line.key} line={line} />)}</div>
+              <Pairings />
               <div><ButtonLink href="/menu" variant="ghost" icon={Plus}>Add more items</ButtonLink></div>
             </div>
             <div className="two-col__aside stack gap-lg">
@@ -68,15 +71,13 @@ export function CartView() {
 
 /* ---------------- Checkout ---------------- */
 
-function AddressForm({ token, onSaved, onCancel }: { token: string; onSaved: () => void; onCancel?: () => void }) {
-  const [form, setForm] = useState({ label: "Home", address: "", contactName: "", contactPhone: "" });
+function NewAddress({ token, onSaved, onCancel }: { token: string; onSaved: () => void; onCancel?: () => void }) {
+  const [form, setForm] = useState(EMPTY_ADDRESS);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function save() {
-    if (!form.address.trim() || !form.contactName.trim() || !form.contactPhone.trim()) {
-      setError("Fill in the address, contact name and phone number.");
-      return;
-    }
+    const problem = validateAddress(form);
+    if (problem) return setError(problem);
     setBusy(true);
     setError(null);
     try {
@@ -91,10 +92,7 @@ function AddressForm({ token, onSaved, onCancel }: { token: string; onSaved: () 
   return (
     <div className="stack gap-md" style={{ padding: 16, border: "1px solid var(--color-border-default)", borderRadius: 8 }}>
       <p className="t-heading-sm">New address</p>
-      <TextField label="Label" value={form.label} onChange={(event) => setForm({ ...form, label: event.target.value })} help="For example: Home or Office" />
-      <TextField label="Address" value={form.address} onChange={(event) => setForm({ ...form, address: event.target.value })} placeholder="Plot, street and area" autoComplete="street-address" />
-      <TextField label="Contact name" value={form.contactName} onChange={(event) => setForm({ ...form, contactName: event.target.value })} autoComplete="name" />
-      <TextField label="Contact phone" type="tel" value={form.contactPhone} onChange={(event) => setForm({ ...form, contactPhone: event.target.value })} placeholder="07XX XXX XXX" autoComplete="tel" />
+      <AddressFields value={form} onChange={setForm} />
       {error ? <Alert tone="danger" title={error} /> : null}
       <div className="row">
         <Button type="button" onClick={save} loading={busy}>Save address</Button>
@@ -120,8 +118,16 @@ export function CheckoutView() {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState<"placing" | "paying" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [when, setWhen] = useState<When>({ kind: "asap" });
+  const [coupon, setCoupon] = useState<Coupon | null>(null);
   const subtotal = cartTotal(cart);
-  const total = subtotal + delivery.amount;
+  const saving = couponDiscount(coupon, subtotal);
+  const total = subtotal - saving + delivery.amount;
+  const chosenAddress = addresses?.find((address) => address.id === addressId) ?? null;
+  const addressPoint = chosenAddress?.latitude != null && chosenAddress.longitude != null ? { latitude: chosenAddress.latitude, longitude: chosenAddress.longitude } : null;
+  const kmToAddress = fulfilment === "delivery" ? branchDistance(branch, addressPoint) : null;
+  const outsideArea = kmToAddress != null && branch?.coverageKm != null && kmToAddress > branch.coverageKm;
+  const betterBranch = outsideArea && addressPoint ? rankBranches(config?.branches ?? [], addressPoint).find((match) => match.covers && match.branch.id !== branch?.id) : undefined;
   const selected = choices.find((choice) => choice.key === paymentKey) ?? choices[0];
   const canDeliver = config?.delivery !== false;
   const canPickup = config?.selfPickup !== false;
@@ -146,6 +152,7 @@ export function CheckoutView() {
     event.preventDefault();
     if (!token || !branch || !selected || busy) return;
     if (fulfilment === "delivery" && !addressId) return setError("Choose or add a delivery address.");
+    if (outsideArea) return setError(`This address is outside ${branch.name}'s delivery area. Choose pickup or another branch.`);
     if (selected.initiationMethod === "mobile_money" && phone.replace(/\D/g, "").length < 9) return setError("Enter the mobile money number that should receive the payment prompt.");
     setError(null);
     setBusy("placing");
@@ -154,11 +161,15 @@ export function CheckoutView() {
         token,
         branchId: branch.id,
         cart: cartPayload(cart),
-        orderAmount: subtotal,
+        orderAmount: subtotal - saving,
         paymentMethod: selected.methodForOrder,
         orderType: fulfilment,
         deliveryAddressId: fulfilment === "delivery" ? addressId : null,
-        orderNote: note
+        orderNote: note,
+        scheduledDate: when.kind === "scheduled" ? when.date : null,
+        scheduledTime: when.kind === "scheduled" ? when.time : null,
+        distanceKm: kmToAddress,
+        coupon: coupon && saving > 0 ? { code: coupon.code, title: coupon.title, discount: saving } : null
       });
       if (!placed.orderId) throw new Error("The order could not be confirmed. Please try again.");
       actions.clearCart();
@@ -217,16 +228,23 @@ export function CheckoutView() {
         <div className="two-col">
           <div className="stack gap-2xl">
             <section className="card card--flat-mobile">
-              <h2 className="t-heading-sm">1. Delivery or pickup</h2>
+              <h2 className="t-heading-sm">Delivery or pickup</h2>
               <div className="option-grid option-grid--2">
                 {canDeliver ? <Option type="radio" name="fulfilment" checked={fulfilment === "delivery"} onChange={() => actions.setFulfilment("delivery")} title="Delivery" description={`To your address from ${branch?.name ?? "the branch"}`} /> : null}
                 {canPickup ? <Option type="radio" name="fulfilment" checked={fulfilment === "take_away"} onChange={() => actions.setFulfilment("take_away")} title="Pickup" description={`Collect from ${branch?.name ?? "the branch"}`} /> : null}
               </div>
             </section>
 
+            {config?.scheduleSlotMinutes ? (
+              <section className="card card--flat-mobile">
+                <h2 className="t-heading-sm">When</h2>
+                <WhenPicker value={when} onChange={setWhen} leadMinutes={(branch?.preparationTime ?? 30) + 15} />
+              </section>
+            ) : null}
+
             {fulfilment === "delivery" ? (
               <section className="card card--flat-mobile">
-                <h2 className="t-heading-sm">2. Delivery address</h2>
+                <h2 className="t-heading-sm">Delivery address</h2>
                 {addresses === null ? <div className="skeleton" style={{ height: 56 }} /> : null}
                 <div className="option-list">
                   {(addresses ?? []).map((address) => (
@@ -234,8 +252,17 @@ export function CheckoutView() {
                       title={address.label} description={[address.address, address.contactPhone].filter(Boolean).join(" · ")} />
                   ))}
                 </div>
+                {outsideArea ? (
+                  <Alert tone="warning" title={`Outside ${branch?.name}'s delivery area`}>
+                    This address is about {kmToAddress?.toFixed(1)} km away; {branch?.name} delivers up to {branch?.coverageKm} km.
+                    <span className="row gap-md" style={{ flexWrap: "wrap", marginTop: 6 }}>
+                      {betterBranch ? <button type="button" className="text-link" onClick={() => actions.setBranch(betterBranch.branch.id)}>Order from {betterBranch.branch.name} instead</button> : null}
+                      {canPickup ? <button type="button" className="text-link" onClick={() => actions.setFulfilment("take_away")}>Switch to pickup</button> : null}
+                    </span>
+                  </Alert>
+                ) : null}
                 {adding || (addresses && !addresses.length) ? (
-                  <AddressForm token={token} onSaved={() => { setAdding(false); loadAddresses(); }} onCancel={addresses?.length ? () => setAdding(false) : undefined} />
+                  <NewAddress token={token} onSaved={() => { setAdding(false); loadAddresses(); }} onCancel={addresses?.length ? () => setAdding(false) : undefined} />
                 ) : (
                   <div><Button type="button" variant="ghost" icon={Plus} onClick={() => setAdding(true)}>Add a new address</Button></div>
                 )}
@@ -243,7 +270,7 @@ export function CheckoutView() {
             ) : null}
 
             <section className="card card--flat-mobile">
-              <h2 className="t-heading-sm">{fulfilment === "delivery" ? "3" : "2"}. Payment</h2>
+              <h2 className="t-heading-sm">Payment</h2>
               {!choices.length ? <Alert tone="warning" title="Online ordering cannot take payments right now">Please call the branch to order.</Alert> : null}
               <div className="option-list">
                 {choices.map((choice) => (
@@ -256,7 +283,12 @@ export function CheckoutView() {
             </section>
 
             <section className="card card--flat-mobile">
-              <h2 className="t-heading-sm">{fulfilment === "delivery" ? "4" : "3"}. Note {fulfilment === "delivery" ? "for the rider" : "for the branch"}</h2>
+              <h2 className="t-heading-sm">Coupon</h2>
+              <CouponBox token={token} subtotal={subtotal} coupon={coupon} onChange={setCoupon} />
+            </section>
+
+            <section className="card card--flat-mobile">
+              <h2 className="t-heading-sm">Note {fulfilment === "delivery" ? "for the rider" : "for the branch"}</h2>
               <TextArea label="Note (optional)" value={note} onChange={(event) => setNote(event.target.value)} placeholder={fulfilment === "delivery" ? "For example: call when you arrive at the gate" : "For example: I will collect at 1 pm"} />
             </section>
           </div>
@@ -265,7 +297,8 @@ export function CheckoutView() {
             <div className="card card--flat-mobile">
               <h2 className="t-heading-sm">Your order</h2>
               <div>{cart.map((line) => <CartLineItem key={line.key} line={line} readOnly />)}</div>
-              <OrderSummary count={cartCount(cart)} subtotal={subtotal} delivery={delivery.label} total={total} />
+              <OrderSummary count={cartCount(cart)} subtotal={subtotal} delivery={delivery.label} total={total} saving={saving ? { label: `Coupon ${coupon?.code}`, amount: saving } : undefined} />
+              {when.kind === "scheduled" ? <p className="t-body-sm c-secondary">Scheduled for {when.date === localDate(new Date()) ? "today" : "tomorrow"} at {when.time}.</p> : null}
               {error ? <Alert tone="danger" title={error} /> : null}
               <Button type="submit" size="lg" block loading={busy !== null} disabled={!choices.length}>
                 {busy === "placing" ? "Placing your order" : busy === "paying" ? "Starting payment" : placeLabel}
@@ -349,6 +382,23 @@ export function PaymentStatusView({ orderId }: { orderId: number }) {
     }
   }
 
+  // After a failed digital payment, the customer can keep the order and pay the rider instead.
+  const [switching, setSwitching] = useState(false);
+  const [switchError, setSwitchError] = useState<string | null>(null);
+  async function payOnDelivery() {
+    if (!token) return;
+    setSwitching(true);
+    setSwitchError(null);
+    try {
+      await changeOrderPaymentMethod(token, orderId, "cash_on_delivery");
+      clearPendingCheckout();
+      router.push(`/account/orders/${orderId}`);
+    } catch {
+      setSwitchError("The payment method could not be changed. Please call the branch.");
+      setSwitching(false);
+    }
+  }
+
   function checkAgain() {
     setAttempt((value) => value + 1);
     setState("waiting");
@@ -388,6 +438,8 @@ export function PaymentStatusView({ orderId }: { orderId: number }) {
             {state === "waiting" || state === "retrying" ? <Button variant="secondary" size="lg" block loading>Checking payment status</Button> : null}
             {state === "delayed" ? <Button size="lg" block onClick={checkAgain}>Check payment status</Button> : null}
             {state === "failed" && pending ? <Button size="lg" block onClick={retry}>Retry payment</Button> : null}
+            {state === "failed" && config?.cashOnDelivery ? <Button variant="secondary" size="lg" block loading={switching} onClick={payOnDelivery}>Pay with cash on delivery instead</Button> : null}
+            {switchError ? <Alert tone="danger" title={switchError} /> : null}
             {state === "paid" ? <ButtonLink href={`/account/orders/${orderId}`} size="lg" block>Track order</ButtonLink> : null}
             <Link href={state === "paid" ? "/" : `/account/orders/${orderId}`} className="btn btn--ghost btn--lg btn--block">{state === "paid" ? "Back to the menu" : "View order"}</Link>
           </div>

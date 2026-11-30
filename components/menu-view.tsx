@@ -1,9 +1,9 @@
 "use client";
 
-import { SearchX } from "lucide-react";
+import { Leaf, SearchX } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { pluralize } from "@/lib/format";
-import { useBranch } from "./config-context";
+import { useBranch, useConfig } from "./config-context";
 import { groupByCategory, useMenu, type MenuData } from "./menu-data";
 import { ProductCard } from "./product";
 import { Alert, ButtonLink } from "./ui";
@@ -50,8 +50,17 @@ function useCategoryIndicator(active: string | null, ids: string[]) {
 
 export function MenuView({ initial }: { initial: MenuData }) {
   const branch = useBranch();
+  const config = useConfig();
   const { categories, products, loading, error } = useMenu(initial);
-  const groups = useMemo(() => groupByCategory(categories, products), [categories, products]);
+  const [diet, setDiet] = useState<{ veg: boolean; halal: boolean }>({ veg: false, halal: false });
+  // Only offer a filter when the business turned its labels on and at least one dish carries it.
+  const offerVeg = Boolean(config?.vegLabels) && products.some((product) => product.veg);
+  const offerHalal = Boolean(config?.halalLabels) && products.some((product) => product.halal);
+  const shown = useMemo(
+    () => products.filter((product) => (!diet.veg || product.veg) && (!diet.halal || product.halal)),
+    [products, diet]
+  );
+  const groups = useMemo(() => groupByCategory(categories, shown), [categories, shown]);
   const ids = useMemo(() => groups.map((group) => slug(group.category.id)), [groups]);
   const active = useActiveSection(ids);
   const { barRef, indicatorRef } = useCategoryIndicator(active, ids);
@@ -67,6 +76,21 @@ export function MenuView({ initial }: { initial: MenuData }) {
       <div className="container page-head">
         <h1 className="t-heading-xl">Menu</h1>
         {branch ? <p className="t-body-lg c-secondary">Ordering from {branch.name}{branch.address ? ` · ${branch.address}` : ""}</p> : null}
+        {offerVeg || offerHalal ? (
+          <div className="diet-filters" role="group" aria-label="Dietary filters">
+            {offerVeg ? (
+              <button type="button" className="chip" aria-pressed={diet.veg} onClick={() => setDiet((current) => ({ ...current, veg: !current.veg }))}>
+                <Leaf aria-hidden />Vegetarian
+              </button>
+            ) : null}
+            {offerHalal ? (
+              <button type="button" className="chip" aria-pressed={diet.halal} onClick={() => setDiet((current) => ({ ...current, halal: !current.halal }))}>
+                Halal
+              </button>
+            ) : null}
+            {diet.veg || diet.halal ? <span className="t-body-sm c-tertiary" aria-live="polite">{pluralize(shown.length, "dish", "dishes")}</span> : null}
+          </div>
+        ) : null}
       </div>
 
       {groups.length ? (
@@ -96,7 +120,7 @@ export function MenuView({ initial }: { initial: MenuData }) {
           <div className="empty">
             <SearchX aria-hidden />
             <p className="t-heading-sm">No dishes available right now</p>
-            <p className="c-secondary">This branch has not published its menu yet. Try another branch.</p>
+            <p className="c-secondary">{diet.veg || diet.halal ? "No dishes match these filters at this branch." : "This branch has not published its menu yet. Try another branch."}</p>
           </div>
         ) : null}
         {groups.map((group, groupIndex) => (

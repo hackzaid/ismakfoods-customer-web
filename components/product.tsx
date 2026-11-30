@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus } from "lucide-react";
+import { Leaf, Plus } from "lucide-react";
 import { SmoothImage } from "./smooth-image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -30,6 +30,12 @@ export function ProductCard({ product, priority }: { product: Product; priority?
       <Link href={href} scroll={false} className="product-card__link" aria-label={`${product.name}, ${price}`} />
       <div className="product-card__body">
         <h3 className="product-card__name">{product.name}</h3>
+        {(config?.vegLabels && product.veg) || (config?.halalLabels && product.halal) ? (
+          <div className="diet-labels">
+            {config?.vegLabels && product.veg ? <span className="diet-label"><Leaf aria-hidden />Vegetarian</span> : null}
+            {config?.halalLabels && product.halal ? <span className="diet-label">Halal</span> : null}
+          </div>
+        ) : null}
         <p className="product-card__desc">{product.description}</p>
         <div className="product-card__footer">
           <span className="t-price-md">{price}</span>
