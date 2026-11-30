@@ -14,7 +14,8 @@ export type StoreState = {
   cart: CartLine[];
   token: string | null;
   cartOpen: boolean;
-  toast: { id: number; message: string } | null;
+  /** The message stays after `visible` turns false, so the toast can fade out with its text intact. */
+  toast: { id: number; message: string; visible: boolean } | null;
 };
 
 const CART_KEY = "ismakfoods.customer.cart";
@@ -125,7 +126,7 @@ export const actions = {
   },
   showToast(message: string) {
     clearTimeout(toastTimer);
-    set({ toast: { id: Date.now(), message } }, false);
-    toastTimer = setTimeout(() => set({ toast: null }, false), 3200);
+    set({ toast: { id: Date.now(), message, visible: true } }, false);
+    toastTimer = setTimeout(() => set({ toast: state.toast ? { ...state.toast, visible: false } : null }, false), 3200);
   }
 };

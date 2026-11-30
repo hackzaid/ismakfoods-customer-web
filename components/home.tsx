@@ -1,11 +1,10 @@
 "use client";
 
 import { Bike, ChefHat, Search, Store, UtensilsCrossed, type LucideIcon } from "lucide-react";
-import Image from "next/image";
+import { SmoothImage } from "./smooth-image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, type FormEvent } from "react";
-import { MobileCartBar } from "./cart";
 import { useConfig } from "./config-context";
 import { groupByCategory, useMenu, type MenuData } from "./menu-data";
 import { ProductCard } from "./product";
@@ -55,7 +54,7 @@ export function HomeView({ initial }: { initial: MenuData }) {
   const subtitle = delivery && pickup ? "Delivery and pickup across Kampala" : delivery ? "Delivered across Kampala" : "Order ahead and collect";
 
   return (
-    <div className="has-cart-bar">
+    <div>
       <section className="hero" aria-labelledby="hero-title">
         <div className="container hero__inner">
           <div className="hero__heading">
@@ -66,7 +65,7 @@ export function HomeView({ initial }: { initial: MenuData }) {
             <nav className="bubbles" aria-label="Browse by category">
               {bubbles.map(({ category }) => (
                 <Link key={category.id} href={`/menu#category-${category.id}`} className="bubble">
-                  <Image className="bubble__photo" src={category.imageUrl!} alt="" width={112} height={112} unoptimized />
+                  <SmoothImage className="bubble__photo" src={category.imageUrl!} alt="" width={112} height={112} sizes="(max-width: 1023px) 80px, 112px" />
                   <span className="bubble__label">{shortName(category.name)}</span>
                 </Link>
               ))}
@@ -111,7 +110,6 @@ export function HomeView({ initial }: { initial: MenuData }) {
           </div>
         </div>
       </section>
-      <MobileCartBar />
     </div>
   );
 }

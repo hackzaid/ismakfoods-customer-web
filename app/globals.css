@@ -333,7 +333,11 @@ h1, h2, h3, p { margin: 0; }
 }
 
 /* Dialog and drawer */
-.scrim { position: fixed; inset: 0; z-index: 70; background: rgb(28 26 24 / 0.5); display: flex; align-items: flex-end; justify-content: center; }
+.dialog-backdrop { position: fixed; inset: 0; z-index: 70; background: rgb(28 26 24 / 0.5); }
+/* The animated layer: a full-viewport box, so its view-transition snapshot holds the whole dialog. */
+.dialog-host { position: fixed; inset: 0; z-index: 71; pointer-events: none; }
+.dialog-host > * { pointer-events: auto; }
+.scrim { position: fixed; inset: 0; z-index: 71; display: flex; align-items: flex-end; justify-content: center; }
 .dialog { position: relative; width: 100%; max-height: 100dvh; background: var(--color-bg-page); display: flex; flex-direction: column; overflow: hidden; }
 @media (min-width: 768px) { .scrim { align-items: center; padding: var(--space-2xl); } }
 @media (min-width: 1024px) {
@@ -544,3 +548,81 @@ body:has(.mobile-cart-bar) .site-footer { padding-bottom: 120px; }
 .prose-list { margin: 0; padding-left: var(--space-xl); display: flex; flex-direction: column; gap: var(--space-sm); font-size: 16px; line-height: 24px; color: var(--color-text-secondary); }
 .prose .product-grid { margin: var(--space-sm) 0; }
 @media (min-width: 768px) { .container--narrow .product-grid { grid-template-columns: repeat(2, 1fr); gap: var(--space-lg); } }
+
+/* ---------------- Motion (Phase 1) ----------------
+   Every transition explains where something came from or went. 150-250 ms, eased, and all of it
+   collapses to an instant swap under prefers-reduced-motion (see the reset near the top). */
+:root {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --duration-exit: 140ms;
+  --duration-enter: 220ms;
+  --duration-move: 320ms;
+}
+
+/* Page to page: the old page leaves quickly, the new one rises 8px and fades in.
+   The header is anchored so only the content moves. */
+::view-transition { pointer-events: none; }
+::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+::view-transition-group(site-header) { animation: none; z-index: 100; }
+::view-transition-old(site-header) { display: none; }
+::view-transition-new(site-header) { animation: none; }
+::view-transition-group(cart-bar) { animation: none; z-index: 90; }
+::view-transition-old(cart-bar) { display: none; }
+::view-transition-new(cart-bar) { animation: none; }
+::view-transition-old(.page-exit) { animation: var(--duration-exit) var(--ease-in) both vt-fade-out; }
+::view-transition-new(.page-enter) { animation: var(--duration-enter) var(--ease-out) var(--duration-exit) both vt-fade-in, var(--duration-move) var(--ease-out) both vt-rise; }
+
+
+/* Product dialog: rises and fades in over the menu, sinks and fades out on close. */
+::view-transition-new(.dialog-enter) { animation: var(--duration-enter) var(--ease-out) both vt-fade-in, var(--duration-move) var(--ease-out) both vt-rise-lg; }
+::view-transition-old(.dialog-exit) { animation: var(--duration-exit) var(--ease-in) both vt-fade-out, var(--duration-exit) var(--ease-in) both vt-sink; }
+
+@keyframes vt-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes vt-fade-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes vt-rise { from { transform: translateY(8px); } to { transform: none; } }
+@keyframes vt-rise-lg { from { transform: translateY(16px) scale(0.985); } to { transform: none; } }
+@keyframes vt-sink { from { transform: none; } to { transform: translateY(12px) scale(0.985); } }
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(*), ::view-transition-new(*), ::view-transition-group(*) { animation-duration: 0s !important; animation-delay: 0s !important; }
+}
+
+
+/* Cart drawer: stays mounted, slides in from the right; the backdrop fades. */
+.drawer-scrim { opacity: 0; visibility: hidden; transition: opacity var(--duration-enter) var(--ease-out), visibility 0s linear var(--duration-enter); }
+.drawer { transform: translateX(100%); visibility: hidden; transition: transform var(--duration-move) var(--ease-out), visibility 0s linear var(--duration-move); }
+.drawer-root[data-open="true"] .drawer-scrim { opacity: 1; visibility: visible; transition: opacity var(--duration-enter) var(--ease-out); }
+.drawer-root[data-open="true"] .drawer { transform: none; visibility: visible; transition: transform var(--duration-move) var(--ease-out); }
+
+/* Toast: slides up and fades in, then back down and out. */
+.toast { opacity: 0; visibility: hidden; translate: 0 12px; transition: opacity var(--duration-exit) var(--ease-in), translate var(--duration-exit) var(--ease-in), visibility 0s linear var(--duration-exit); }
+.toast[data-visible="true"] { opacity: 1; visibility: visible; translate: 0 0; transition: opacity var(--duration-enter) var(--ease-out), translate var(--duration-move) var(--ease-out); }
+
+/* Mobile cart bar: slides up the first time the cart has something in it. */
+.mobile-cart-bar { animation: var(--duration-move) var(--ease-out) both cart-bar-in; }
+@keyframes cart-bar-in { from { transform: translateY(100%); } to { transform: none; } }
+
+/* Cart count: a small bump each time it changes. */
+.bump { display: inline-block; animation: 320ms var(--ease-out) both count-bump; }
+@keyframes count-bump { 0% { transform: scale(1); } 35% { transform: scale(1.3); } 100% { transform: scale(1); } }
+
+/* Photos fade in once loaded, over the muted placeholder; sizes are fixed so nothing shifts. */
+.img-fade .smooth-img:not([data-loaded]) { opacity: 0; }
+.smooth-img { transition: opacity var(--duration-enter) var(--ease-out); }
+
+/* Switching branch: the current menu dims in place while the new one loads. */
+.menu-content { transition: opacity var(--duration-enter) var(--ease-out); }
+.menu-content[aria-busy="true"] { opacity: 0.45; pointer-events: none; }
+
+/* Category bar: one underline that slides to the active tab. */
+.category-bar__scroll { position: relative; scroll-behavior: smooth; }
+.category-tab { border-bottom-color: transparent !important; }
+.category-indicator { position: absolute; left: 0; bottom: 0; height: 2px; width: 0; background: var(--color-bg-brand); border-radius: 2px; transition: transform var(--duration-move) var(--ease-out), width var(--duration-move) var(--ease-out); pointer-events: none; }
+
+/* Hover and press feedback on the things people tap most. */
+.btn, .icon-btn, .option, .product-card, .grow-card, .bubble__photo { transition: background-color 120ms ease, border-color 120ms ease, transform 120ms ease, box-shadow 160ms ease; }
+.btn:active:not(:disabled), .icon-btn:active:not(:disabled) { transform: scale(0.97); }
+@media (hover: hover) { .product-card:hover { box-shadow: 0 2px 10px rgb(28 26 24 / 0.06); } }
+::view-transition-new(.fade-in) { animation: var(--duration-enter) var(--ease-out) both vt-fade-in; }
+::view-transition-old(.fade-out) { animation: var(--duration-exit) var(--ease-in) both vt-fade-out; }
