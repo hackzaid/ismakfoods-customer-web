@@ -1,5 +1,6 @@
 "use client";
 
+import { UpdatesBell } from "./updates";
 import { ChevronDown, Loader2, LocateFixed, MapPin, ShoppingBag, User } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -142,6 +143,7 @@ export function SiteHeader() {
           <div className="site-header__actions">
             <Link href="/menu" className="btn btn--ghost site-header__orders">Menu</Link>
             <Link href={token ? "/account/orders" : "/sign-in?next=/account/orders"} className="btn btn--ghost site-header__orders">Orders</Link>
+            <UpdatesBell />
             <Link href={token ? "/account" : "/sign-in?next=/account"} className="icon-btn" aria-label={token ? "Your account" : "Sign in"}><User aria-hidden /></Link>
             <Link href="/cart" className="icon-btn site-header__cart-icon" aria-label={`Cart, ${count} item${count === 1 ? "" : "s"}`}>
               <ShoppingBag aria-hidden />

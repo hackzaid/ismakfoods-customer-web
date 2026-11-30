@@ -1,14 +1,17 @@
 "use client";
 
-import { Check, ChevronRight, HelpCircle, Info, MapPin, Pencil, Phone, Plus, Receipt, RotateCcw, ShoppingBag, Trash2 } from "lucide-react";
+import { Check, ChevronRight, FileText, HelpCircle, Info, MapPin, Pencil, Phone, Plus, Printer, Receipt, RotateCcw, ShoppingBag, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
-import { addAddress, cancelOrder, deleteAddress, fetchAddresses, fetchCustomerInfo, fetchOrderDetails, fetchOrders, updateAddress, type Address, type AddressInput, type CustomerInfo, type OrderDetails, type OrderSummary } from "@/lib/api";
+import { addAddress, cancelOrder, deleteAddress, fetchSupportMessages, fetchTrackedOrder, sendSupportMessage, type TrackedOrder, fetchAddresses, fetchCustomerInfo, fetchOrderDetails, fetchOrders, updateAddress, type Address, type AddressInput, type CustomerInfo, type OrderDetails, type OrderSummary } from "@/lib/api";
 import { reorderIntoCart } from "@/lib/reorder";
 import { formatOrderDate, formatPrice, pluralize } from "@/lib/format";
 import { actions, useStore } from "@/lib/store";
 import { AddressFields, EMPTY_ADDRESS, validateAddress } from "./checkout-parts";
+import { Chat } from "./chat";
+import { LiveOrderPanel, NotifyPrompt, useTrackedOrder } from "./live-order";
+import { UpdatesList } from "./updates";
 import { useBranch, useConfig } from "./config-context";
 import { TopBar } from "./top-bar";
 import { Alert, Badge, Button, ButtonLink, IconButton, type Tone } from "./ui";
@@ -66,6 +69,8 @@ function useLoad<T>(token: string | null, load: (token: string) => Promise<T>, d
 
 const NAV = [
   { href: "/account/orders", label: "My orders" },
+  { href: "/account/updates", label: "Updates" },
+  { href: "/account/messages", label: "Messages" },
   { href: "/account/addresses", label: "Saved addresses" },
   { href: "/account", label: "Account details" },
   { href: "/contact", label: "Help and contact" }
@@ -247,7 +252,10 @@ export function OrderDetailView({ orderId }: { orderId: number }) {
   const params = useSearchParams();
   const token = useAuthToken();
   const [version, setVersion] = useState(0);
-  const { data, error, loading } = useLoad<OrderDetails>(token, (t) => fetchOrderDetails(t, orderId), [orderId, version]);
+  const { data: details, error, loading } = useLoad<OrderDetails>(token, (t) => fetchOrderDetails(t, orderId), [orderId, version]);
+  const { order: tracked } = useTrackedOrder(token, orderId);
+  // The live status wins over the one loaded with the items.
+  const data = details && tracked ? { ...details, status: tracked.status, paymentStatus: tracked.paymentStatus, paymentMethod: tracked.paymentMethod ?? details.paymentMethod } : details;
   const stopped = data && ["canceled", "cancelled", "failed", "returned"].includes(data.status);
   return (
     <AccountShell title={`Order #${orderId}`} backHref="/account/orders">
@@ -262,7 +270,9 @@ export function OrderDetailView({ orderId }: { orderId: number }) {
               <h2 className="t-heading-md">{HEADLINE[data.status] ?? "Order update"}</h2>
               <p className="c-secondary">Payment: {data.paymentMethod ? data.paymentMethod.replaceAll("_", " ") : "not set"} · {data.paymentStatus === "paid" ? "Paid" : "Not paid yet"}</p>
             </div>
+            {token && tracked ? <LiveOrderPanel token={token} order={tracked} /> : null}
             {stopped ? null : <Timeline status={data.status} />}
+            {ACTIVE.has(data.status) ? <NotifyPrompt /> : null}
             {token ? <OrderActions token={token} order={data} onChanged={() => setVersion((value) => value + 1)} /> : null}
             {config?.phone ? <a href={`tel:${config.phone.replace(/\s+/g, "")}`} className="btn btn--secondary" style={{ alignSelf: "flex-start" }}><Phone aria-hidden />Call {config.phone}</a> : null}
           </section>
@@ -279,6 +289,7 @@ export function OrderDetailView({ orderId }: { orderId: number }) {
               ))}
             </div>
             <div className="summary__total"><span>Total</span><span className="t-price-lg">{formatPrice(config, data.totalAmount)}</span></div>
+            <ButtonLink href={`/account/orders/${orderId}/receipt`} variant="secondary" icon={FileText}>View receipt</ButtonLink>
           </aside>
         </div>
       ) : null}
@@ -429,5 +440,116 @@ export function AddressesView() {
         <div><Button variant="secondary" icon={Plus} onClick={() => setEditing("new")}>Add an address</Button></div>
       ) : null}
     </AccountShell>
+  );
+}
+
+/* ---------------- Updates, messages, receipt (Phase 3) ---------------- */
+
+export function UpdatesView() {
+  const token = useAuthToken();
+  return (
+    <AccountShell title="Updates" backHref="/account">
+      <div className="stack gap-xs">
+        <h1 className="t-heading-xl desktop-only">Updates</h1>
+        <p className="c-secondary">Changes to your orders seen in this browser.</p>
+      </div>
+      {token ? <UpdatesList /> : <Loading />}
+    </AccountShell>
+  );
+}
+
+export function MessagesView() {
+  const token = useAuthToken();
+  const config = useConfig();
+  return (
+    <AccountShell title="Messages" backHref="/account">
+      <div className="stack gap-xs">
+        <h1 className="t-heading-xl desktop-only">Messages</h1>
+        <p className="c-secondary">Write to the {config?.restaurantName ?? "Ismak Foods"} team about an order, a refund or anything else. We reply here.</p>
+      </div>
+      {token ? (
+        <section className="card card--flat-mobile">
+          <Chat
+            label="Messages with the team"
+            load={() => fetchSupportMessages(token)}
+            send={(message, images) => sendSupportMessage(token, message, images)}
+            everyMs={15000}
+            empty="No messages yet. Tell us how we can help, and include your order number if it is about an order."
+          />
+        </section>
+      ) : <Loading />}
+    </AccountShell>
+  );
+}
+
+function ReceiptRow({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+  return <div className={`receipt__row ${strong ? "receipt__row--total" : ""}`}><span>{label}</span><span>{value}</span></div>;
+}
+
+export function ReceiptView({ orderId }: { orderId: number }) {
+  const config = useConfig();
+  const token = useAuthToken();
+  const { data, error, loading } = useLoad<[OrderDetails, TrackedOrder]>(token, (t) => Promise.all([fetchOrderDetails(t, orderId), fetchTrackedOrder(t, orderId)]), [orderId]);
+  const [details, order] = data ?? [null, null];
+  const itemsTotal = details?.items.reduce((sum, item) => sum + item.totalPrice, 0) ?? 0;
+  const placed = order?.createdAt ? new Date(order.createdAt) : null;
+  const paid = order?.paymentStatus === "paid";
+
+  return (
+    <div className="page page--subtle receipt-page">
+      <TopBar title="Receipt" backHref={`/account/orders/${orderId}`} />
+      <div className="container">
+        <div className="receipt-actions no-print">
+          <ButtonLink href={`/account/orders/${orderId}`} variant="ghost">Back to order</ButtonLink>
+          <Button icon={Printer} onClick={() => window.print()} disabled={!data}>Print or save as PDF</Button>
+        </div>
+        {loading || !token ? <Loading /> : null}
+        {error ? <Alert tone="danger" title="This receipt could not be loaded">{error}</Alert> : null}
+        {details && order ? (
+          <article className="receipt card" aria-label={`Receipt for order ${orderId}`}>
+            <header className="receipt__head">
+              <div>
+                <p className="t-heading-md">{config?.restaurantName ?? "Ismak Foods"}</p>
+                {order.branch ? <p className="t-body-sm c-secondary">{order.branch.name}{order.branch.address ? ` · ${order.branch.address}` : ""}</p> : null}
+                {config?.phone ? <p className="t-body-sm c-secondary">{config.phone}</p> : null}
+              </div>
+              <div className="receipt__meta">
+                <p className="t-strong">Receipt · Order #{order.id}</p>
+                {placed ? <p className="t-body-sm c-secondary">{placed.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}</p> : null}
+                <p className="t-body-sm c-secondary">{order.orderType === "delivery" ? "Delivery" : "Pickup"}</p>
+              </div>
+            </header>
+            {order.address && order.orderType === "delivery" ? (
+              <p className="t-body-sm"><span className="c-secondary">Deliver to: </span>{[order.address.contactName, order.address.address, order.address.contactPhone].filter(Boolean).join(" · ")}</p>
+            ) : null}
+            <div className="receipt__items">
+              {details.items.map((item, index) => (
+                <div key={index} className="receipt__row receipt__row--item">
+                  <span>
+                    {item.quantity} × {item.name}
+                    {item.variations.length ? <span className="t-body-sm c-secondary"><br />{item.variations.join(", ")}</span> : null}
+                  </span>
+                  <span>{formatPrice(config, item.totalPrice)}</span>
+                </div>
+              ))}
+            </div>
+            <div className="receipt__totals">
+              <ReceiptRow label="Items" value={formatPrice(config, itemsTotal)} />
+              {order.couponDiscount ? <ReceiptRow label={`Coupon${order.couponCode ? ` (${order.couponCode})` : ""}`} value={`− ${formatPrice(config, order.couponDiscount)}`} /> : null}
+              {order.extraDiscount ? <ReceiptRow label="Discount" value={`− ${formatPrice(config, order.extraDiscount)}`} /> : null}
+              {order.tax ? <ReceiptRow label="Tax" value={formatPrice(config, order.tax)} /> : null}
+              {order.orderType === "delivery" ? <ReceiptRow label="Delivery" value={order.deliveryCharge ? formatPrice(config, order.deliveryCharge) : "Free"} /> : null}
+              <ReceiptRow label="Total" value={formatPrice(config, order.amount + order.deliveryCharge)} strong />
+            </div>
+            <div className="receipt__payment">
+              <ReceiptRow label="Payment" value={order.paymentMethod ? order.paymentMethod.replaceAll("_", " ") : "Not set"} />
+              <ReceiptRow label="Status" value={paid ? "Paid" : "Not paid"} />
+              {order.transactionReference ? <ReceiptRow label="Reference" value={order.transactionReference} /> : null}
+            </div>
+            <footer className="receipt__foot t-body-sm c-secondary">Thank you for ordering with {config?.restaurantName ?? "Ismak Foods"}.</footer>
+          </article>
+        ) : null}
+      </div>
+    </div>
   );
 }
