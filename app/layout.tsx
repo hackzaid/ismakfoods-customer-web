@@ -8,6 +8,7 @@ import { PageTransition } from "@/components/page-transition";
 import { ImageFadeController } from "@/components/smooth-image";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
+import { OrderWatcher } from "@/components/updates";
 import { getConfig, getPublicAssetUrl } from "@/lib/api";
 
 const plusJakarta = Plus_Jakarta_Sans({
@@ -53,6 +54,7 @@ export default async function RootLayout({ children, modal }: Readonly<{ childre
           <CartDrawer />
           <Toast />
           <ImageFadeController />
+          <OrderWatcher />
         </ConfigProvider>
       </body>
     </html>

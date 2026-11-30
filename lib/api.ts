@@ -11,6 +11,8 @@ export type ApiOptions = {
   body?: unknown;
   query?: Record<string, string | number | boolean | null | undefined>;
   timeoutMs?: number;
+  /** Sent as multipart form data instead of JSON (for image uploads). */
+  form?: FormData;
 };
 
 export class ApiError extends Error {
@@ -345,12 +347,12 @@ export async function apiRequest<T>(path: string, options: ApiOptions = {}): Pro
       method: options.method ?? "GET",
       headers: {
         Accept: "application/json",
-        "Content-Type": "application/json",
+        ...(options.form ? {} : { "Content-Type": "application/json" }),
         "X-localization": "en",
         ...(options.branchId ? { "branch-id": String(options.branchId), branch_id: String(options.branchId) } : {}),
         ...(options.token ? { Authorization: `Bearer ${options.token}` } : {})
       },
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      body: options.form ?? (options.body === undefined ? undefined : JSON.stringify(options.body)),
       signal: controller.signal
     });
 
@@ -1230,4 +1232,172 @@ export async function fetchOrderDetails(token: string, orderId: number): Promise
     totalAmount: number(order.order_amount, items.reduce((sum, item) => sum + item.totalPrice, 0)),
     items
   };
+}
+
+/* ---------------- Live order: tracking, rider, chat (Phase 3) ---------------- */
+
+export type GeoPoint = { latitude: number; longitude: number };
+
+export type TrackedOrder = {
+  id: number;
+  status: string;
+  orderType: string;
+  paymentMethod: string | null;
+  paymentStatus: string;
+  transactionReference: string | null;
+  createdAt: string | null;
+  /** "YYYY-MM-DD" and "HH:MM:SS" as the branch scheduled it. */
+  deliveryDate: string | null;
+  deliveryTime: string | null;
+  /** Minutes the branch needs to prepare this order. */
+  preparationMinutes: number;
+  amount: number;
+  deliveryCharge: number;
+  couponDiscount: number;
+  couponCode: string | null;
+  tax: number;
+  extraDiscount: number;
+  note: string | null;
+  branch: ({ id: number; name: string; address: string | null; phone: string | null } & Partial<GeoPoint>) | null;
+  address: ({ address: string; contactName: string | null; contactPhone: string | null } & Partial<GeoPoint>) | null;
+  rider: { id: number; name: string; phone: string | null; imageUrl: string | null; rating: number | null } | null;
+};
+
+function coordinate(value: unknown): number | undefined {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed !== 0 ? parsed : undefined;
+}
+
+function jsonRecord(value: unknown): Record<string, unknown> {
+  if (typeof value === "string") {
+    try {
+      return getPayload(JSON.parse(value));
+    } catch {
+      return {};
+    }
+  }
+  return getPayload(value);
+}
+
+export async function fetchTrackedOrder(token: string, orderId: number): Promise<TrackedOrder> {
+  const response = await apiRequest<unknown>("/customer/order/track", { token, query: { order_id: orderId } });
+  const order = getPayload(response);
+  const branch = jsonRecord(order.branch);
+  const address = jsonRecord(order.delivery_address);
+  const rider = jsonRecord(order.delivery_man);
+  const ratings = asArray(rider.rating);
+  const average = ratings.length ? number(getPayload(ratings[0]).average, NaN) : NaN;
+  const riderImage = text(rider.image);
+  const preparation = number(order.preparation_time) || number(branch.preparation_time) || 30;
+
+  return {
+    id: number(order.id, orderId),
+    status: text(order.order_status, "pending"),
+    orderType: text(order.order_type, "delivery"),
+    paymentMethod: text(order.payment_method) || null,
+    paymentStatus: text(order.payment_status, "unpaid"),
+    transactionReference: text(order.transaction_reference) || null,
+    createdAt: text(order.created_at) || null,
+    deliveryDate: text(order.delivery_date) || null,
+    deliveryTime: text(order.delivery_time) || null,
+    preparationMinutes: preparation,
+    amount: number(order.order_amount),
+    deliveryCharge: number(order.delivery_charge),
+    couponDiscount: number(order.coupon_discount_amount),
+    couponCode: text(order.coupon_code) || null,
+    tax: number(order.total_tax_amount),
+    extraDiscount: number(order.extra_discount),
+    note: text(order.order_note) || null,
+    branch: branch.id
+      ? { id: number(branch.id), name: text(branch.name, "Branch"), address: text(branch.address) || null, phone: text(branch.phone) || null, latitude: coordinate(branch.latitude), longitude: coordinate(branch.longitude) }
+      : null,
+    address: text(address.address)
+      ? {
+          address: text(address.address),
+          contactName: text(address.contact_person_name) || null,
+          contactPhone: text(address.contact_person_number) || null,
+          latitude: coordinate(address.latitude),
+          longitude: coordinate(address.longitude)
+        }
+      : null,
+    rider: rider.id
+      ? {
+          id: number(rider.id),
+          name: [text(rider.f_name), text(rider.l_name)].filter(Boolean).join(" ") || "Your rider",
+          phone: text(rider.phone) || null,
+          imageUrl: riderImage ? getPublicAssetUrl(riderImage, `${API_ORIGIN}/storage-proxy.php?path=delivery-man`) : null,
+          rating: Number.isFinite(average) && average > 0 ? Math.round(average * 10) / 10 : null
+        }
+      : null
+  };
+}
+
+/** The rider's last reported position for this order, or null before the first report. */
+export async function fetchRiderLocation(orderId: number, riderId: number): Promise<(GeoPoint & { at: string | null }) | null> {
+  const response = await apiRequest<unknown>("/delivery-man/last-location", { query: { order_id: orderId, deliveryman_id: riderId } });
+  const record = getPayload(response);
+  const latitude = coordinate(record.latitude);
+  const longitude = coordinate(record.longitude);
+  if (latitude === undefined || longitude === undefined) return null;
+  return { latitude, longitude, at: text(record.time ?? record.updated_at) || null };
+}
+
+export type ChatMessage = { id: string; mine: boolean; text: string; images: string[]; at: string | null; sender: string | null };
+
+function imageList(value: unknown): string[] {
+  const list = typeof value === "string" ? (() => { try { return JSON.parse(value); } catch { return []; } })() : value;
+  return asArray(list).map((entry) => text(entry)).filter(Boolean);
+}
+
+/** Messages between the customer and the rider on one order, oldest first. */
+export async function fetchOrderMessages(token: string, orderId: number): Promise<ChatMessage[]> {
+  const response = await apiRequest<unknown>("/customer/message/get-order-message", { token, query: { order_id: orderId, limit: 50, offset: 1 } });
+  return asArray(getPayload(response).messages)
+    .map((entry) => {
+      const record = getPayload(entry);
+      const customer = getPayload(record.customer_id);
+      const rider = getPayload(record.deliveryman_id);
+      const mine = record.customer_id !== null && record.customer_id !== undefined;
+      return {
+        id: `m${text(record.id)}`,
+        mine,
+        text: text(record.message),
+        images: imageList(record.attachment),
+        at: text(record.created_at) || null,
+        sender: text(mine ? customer.name : rider.name) || null
+      };
+    })
+    .reverse();
+}
+
+/** Messages with the Ismak Foods team, oldest first. Each record can hold the customer's message and the team's reply. */
+export async function fetchSupportMessages(token: string): Promise<ChatMessage[]> {
+  const response = await apiRequest<unknown>("/customer/message/get-admin-message", { token, query: { limit: 50, offset: 1 } });
+  return asArray(getPayload(response).messages)
+    .flatMap((entry) => {
+      const record = getPayload(entry);
+      const at = text(record.created_at) || null;
+      const out: ChatMessage[] = [];
+      const images = imageList(record.image);
+      if (text(record.message) || (images.length && !record.is_reply)) out.push({ id: `s${text(record.id)}`, mine: true, text: text(record.message), images, at, sender: null });
+      if (text(record.reply)) out.push({ id: `r${text(record.id)}`, mine: false, text: text(record.reply), images: record.is_reply ? images : [], at: text(record.updated_at) || at, sender: "Ismak Foods" });
+      return out;
+    })
+    .reverse();
+}
+
+function messageForm(message: string, images: File[], extra: Record<string, string> = {}) {
+  const form = new FormData();
+  Object.entries(extra).forEach(([key, value]) => form.append(key, value));
+  if (message.trim()) form.append("message", message.trim());
+  images.forEach((file) => form.append("image[]", file));
+  return form;
+}
+
+export async function sendOrderMessage(token: string, orderId: number, message: string, images: File[] = []) {
+  await apiRequest("/customer/message/send/customer", { method: "POST", token, form: messageForm(message, images, { order_id: String(orderId) }) });
+}
+
+export async function sendSupportMessage(token: string, message: string, images: File[] = []) {
+  await apiRequest("/customer/message/send-admin-message", { method: "POST", token, form: messageForm(message, images) });
 }
