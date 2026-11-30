@@ -24,7 +24,6 @@ Thank you.`;
 
 export default async function RidersPage() {
   const config = await getConfig().catch(() => null);
-  const branches = config?.branches ?? [];
   const open = formatTime(config?.openTime);
   const close = formatTime(config?.closeTime);
   return (
@@ -49,15 +48,11 @@ export default async function RidersPage() {
         <li>Collecting payment for cash-on-delivery orders</li>
       </ul>
 
-      {branches.length ? (
-        <>
-          <h2>Where you collect orders</h2>
-          {branches.map((branch) => (
-            <p key={branch.id}><strong>{branch.name}</strong>{branch.address ? ` · ${branch.address}` : ""}</p>
-          ))}
-          {open && close ? <p>Branches are open daily from {open} to {close}. We will agree your shifts with you.</p> : null}
-        </>
-      ) : null}
+      <h2>Where and when</h2>
+      <p>
+        You work from the Ismak Foods branch closest to you.{" "}
+        {open && close ? `Branches are open daily from ${open} to ${close}, and we` : "We"} agree your shifts with you before you start.
+      </p>
 
       <h2>How to apply</h2>
       <p>
