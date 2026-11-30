@@ -539,3 +539,8 @@ body:has(.mobile-cart-bar) .site-footer { padding-bottom: 120px; }
   .grow-card__cta { margin-top: var(--space-sm); height: 40px; padding: 0 var(--space-lg); display: inline-flex; align-items: center; border-radius: var(--radius-md); background: var(--color-bg-brand); color: var(--color-text-on-brand); }
   .grow-card:hover .grow-card__cta { background: var(--color-bg-brand-hover); }
 }
+
+/* Static page extras */
+.prose-list { margin: 0; padding-left: var(--space-xl); display: flex; flex-direction: column; gap: var(--space-sm); font-size: 16px; line-height: 24px; color: var(--color-text-secondary); }
+.prose .product-grid { margin: var(--space-sm) 0; }
+@media (min-width: 768px) { .container--narrow .product-grid { grid-template-columns: repeat(2, 1fr); gap: var(--space-lg); } }
