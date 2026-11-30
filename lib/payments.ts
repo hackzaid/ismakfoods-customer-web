@@ -36,7 +36,9 @@ export function paymentChoices(config: AppConfig | null): PaymentChoice[] {
   if (gateway && config.digitalPayment && config.customerPaymentOptions?.digitalPaymentEnabled !== false) {
     for (const key of ["mobile_money", "card"] as const) {
       if (customerOptions.some((option) => option.key === key && option.enabled)) {
-        choices.push({ key, ...COPY[key], digital: true, methodForOrder: "digital_payment", initiationMethod: key });
+        // Send the real method. The API holds "mobile_money" and "card" orders as pending and unpaid until the
+        // payment confirms; any other value (such as "digital_payment") is recorded as paid at placement.
+        choices.push({ key, ...COPY[key], digital: true, methodForOrder: key, initiationMethod: key });
       }
     }
   }
