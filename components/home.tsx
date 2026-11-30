@@ -17,10 +17,10 @@ function shortName(name: string) {
 }
 
 const GROW: { href: string; icon: LucideIcon; title: string; body: string; cta: string }[] = [
-  { href: "/riders", icon: Bike, title: "Become a rider", body: "Flexible hours delivering across Kampala.", cta: "Apply to ride" },
-  { href: "/catering", icon: UtensilsCrossed, title: "Catering and events", body: "Platters and set menus for offices, parties and events.", cta: "Plan an order" },
+  { href: "/riders", icon: Bike, title: "Become a rider", body: "Deliver Ismak Foods orders across Kampala.", cta: "Apply to ride" },
+  { href: "/catering", icon: UtensilsCrossed, title: "Catering and events", body: "Sharing platters and large orders for offices, parties and events.", cta: "Plan an order" },
   { href: "/careers", icon: ChefHat, title: "Careers", body: "Kitchen and branch roles for people who love food and service.", cta: "See open roles" },
-  { href: "/contact", icon: Store, title: "Visit our branches", body: "", cta: "Find a branch" }
+  { href: "/contact", icon: Store, title: "Visit our branches", body: "Collect your order from the branch nearest to you.", cta: "Find a branch" }
 ];
 
 function HeroSearch() {
@@ -50,9 +50,9 @@ export function HomeView({ initial }: { initial: MenuData }) {
   const bubbles = groups.filter((group) => group.category.id && group.category.imageUrl).slice(0, 8);
   const available = products.filter((product) => product.available);
   const recommended = (available.some((product) => product.recommended) ? available.filter((product) => product.recommended) : available).slice(0, 4);
-  const branches = config?.branches ?? [];
-  const branchNames = branches.map((branch) => branch.name);
-  const where = branchNames.length > 1 ? `${branchNames.slice(0, -1).join(", ")} and ${branchNames[branchNames.length - 1]}` : branchNames[0];
+  const pickup = config?.selfPickup !== false;
+  const delivery = config?.delivery !== false;
+  const subtitle = delivery && pickup ? "Delivery and pickup across Kampala" : delivery ? "Delivered across Kampala" : "Order ahead and collect";
 
   return (
     <div className="has-cart-bar">
@@ -60,7 +60,7 @@ export function HomeView({ initial }: { initial: MenuData }) {
         <div className="container hero__inner">
           <div className="hero__heading">
             <h1 id="hero-title" className="hero__title">Fresh and fast, from our kitchen to your door</h1>
-            {where ? <p className="hero__subtitle">Delivery and pickup from {where}</p> : null}
+            <p className="hero__subtitle">{subtitle}</p>
           </div>
           {bubbles.length ? (
             <nav className="bubbles" aria-label="Browse by category">
@@ -103,7 +103,7 @@ export function HomeView({ initial }: { initial: MenuData }) {
                 <span className="grow-card__icon"><item.icon aria-hidden /></span>
                 <span className="grow-card__text">
                   <span className="grow-card__title">{item.title}</span>
-                  <span className="grow-card__body">{item.body || (where ? `${where}, open daily.` : "Find your nearest branch.")}</span>
+                  <span className="grow-card__body">{item.body}</span>
                   <span className="grow-card__cta">{item.cta}</span>
                 </span>
               </Link>

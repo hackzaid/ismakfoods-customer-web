@@ -8,10 +8,12 @@ export function SiteFooter({ config }: { config: AppConfig | null }) {
   const close = formatTime(config?.closeTime);
   const hours = open && close ? `Open daily, ${open} to ${close}` : null;
   const year = new Date().getFullYear();
-  const payments = [
-    config?.digitalPayment ? "mobile money and card" : null,
+  const methods = [
+    config?.digitalPayment ? "mobile money" : null,
+    config?.digitalPayment ? "card" : null,
     config?.cashOnDelivery ? "cash on delivery" : null
-  ].filter(Boolean).join(", ");
+  ].filter(Boolean) as string[];
+  const payments = methods.length > 1 ? `${methods.slice(0, -1).join(", ")} and ${methods[methods.length - 1]}` : methods[0] ?? "";
   return (
     <footer className="site-footer">
       <div className="container">
@@ -20,13 +22,18 @@ export function SiteFooter({ config }: { config: AppConfig | null }) {
             <h2>{name}</h2>
             <p>Fresh and fast meals from our Kampala kitchens.</p>
           </div>
-          {(config?.branches ?? []).map((branch) => (
-            <div className="site-footer__col" key={branch.id}>
-              <h2>{branch.name}</h2>
-              {branch.address ? <p>{branch.address}</p> : null}
-              {hours ? <p>{hours}</p> : null}
-            </div>
-          ))}
+          <div className="site-footer__col">
+            <h2>Visit us</h2>
+            {hours ? <p>{hours}</p> : null}
+            <Link href="/contact">Find a branch</Link>
+            <Link href="/menu">See the menu</Link>
+          </div>
+          <div className="site-footer__col">
+            <h2>Work with us</h2>
+            <Link href="/riders">Become a rider</Link>
+            <Link href="/catering">Catering and events</Link>
+            <Link href="/careers">Careers</Link>
+          </div>
           <div className="site-footer__col">
             <h2>Help</h2>
             {config?.phone ? <a href={`tel:${config.phone.replace(/\s+/g, "")}`}>Call {config.phone}</a> : null}
