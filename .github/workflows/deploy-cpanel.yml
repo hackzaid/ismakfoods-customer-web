@@ -110,9 +110,15 @@ jobs:
           deploy_path="${CPANEL_DEPLOY_PATH%/}"
           target_dir="${CPANEL_SSH_TARGET_DIR:-${deploy_path%/standalone}}"
 
+          # cPanel answers with "Shell access is not enabled on your account!" and exit code 0
+          # when SSH access is switched off, so only trust the command if it printed our marker.
           ssh -i ~/.ssh/cpanel_key -p "${CPANEL_SSH_PORT:-22}" \
             "$CPANEL_SSH_USER@$CPANEL_SSH_HOST" \
-            "mkdir -p '$target_dir' && test -w '$target_dir'"
+            "mkdir -p '$target_dir' && test -w '$target_dir' && echo REMOTE_SHELL_OK" | tee remote-prepare.log
+          if ! grep -qx 'REMOTE_SHELL_OK' remote-prepare.log; then
+            echo "::error::The server did not run the deploy commands. If the output above says 'Shell access is not enabled', turn on SSH access for this cPanel account (cPanel > SSH Access) and re-run the workflow." >&2
+            exit 1
+          fi
 
       - name: Upload artifact
         run: |
@@ -133,7 +139,7 @@ jobs:
 
           ssh -i ~/.ssh/cpanel_key -p "${CPANEL_SSH_PORT:-22}" \
             "$CPANEL_SSH_USER@$CPANEL_SSH_HOST" \
-            'bash -s' -- "$target_dir" "$GITHUB_SHA" <<'REMOTE'
+            'bash -s' -- "$target_dir" "$GITHUB_SHA" <<'REMOTE' | tee remote-extract.log
           set -euo pipefail
 
           target_dir="$1"
@@ -164,10 +170,28 @@ jobs:
           chmod u+rw,go+r __deploy.json standalone/public/__deploy.json
 
           cd standalone
+          # cPanel's Node.js apps keep node and npm in a CloudLinux virtualenv that is not on the
+          # PATH of a plain SSH session. Load it so npm ci installs the packages this build needs.
+          app_root="$target_dir/standalone"
+          venv_parent="$HOME/nodevenv/${app_root#"$HOME"/}"
+          for activate in "$venv_parent"/*/bin/activate; do
+            if [ -f "$activate" ]; then
+              set +u
+              # shellcheck disable=SC1090
+              source "$activate"
+              set -u
+              echo "Loaded Node.js environment from $activate"
+              break
+            fi
+          done
+
           if [ -L node_modules ] && command -v npm >/dev/null 2>&1; then
+            echo "Installing production dependencies with node $(node -v) and npm $(npm -v)"
             npm ci --omit=dev --no-audit --no-fund
           elif [ -L node_modules ]; then
-            echo "::warning::CloudLinux node_modules symlink exists, but npm is not available in this SSH shell. Use cPanel's NPM Install action when package dependencies change."
+            # Restarting without matching packages would break the live site, so stop here.
+            echo "::error::npm was not found, even after looking for a Node.js environment in $venv_parent. Open the cPanel Node.js app for '$app_root', click Run NPM Install, then re-run this workflow." >&2
+            exit 1
           else
             echo "::warning::CloudLinux node_modules symlink is missing. Create the Node.js app with application root '$target_dir/standalone' and run NPM Install once."
           fi
@@ -187,7 +211,13 @@ jobs:
           echo "Parent deployment target contents:"
           cd ..
           find . -maxdepth 1 -mindepth 1 -print | sort | sed 's#^\./##' | head -40
+          echo REMOTE_SCRIPT_COMPLETE
           REMOTE
+
+          if ! grep -qx 'REMOTE_SCRIPT_COMPLETE' remote-extract.log; then
+            echo "::error::The extract and restart script did not run to completion on the server. Check the output above." >&2
+            exit 1
+          fi
 
       - name: Verify uploaded files on cPanel
         run: |
@@ -198,7 +228,7 @@ jobs:
 
           ssh -i ~/.ssh/cpanel_key -p "${CPANEL_SSH_PORT:-22}" \
             "$CPANEL_SSH_USER@$CPANEL_SSH_HOST" \
-            'bash -s' -- "$target_dir" "$GITHUB_SHA" <<'REMOTE'
+            'bash -s' -- "$target_dir" "$GITHUB_SHA" <<'REMOTE' | tee remote-verify.log
           set -euo pipefail
 
           target_dir="$1"
@@ -228,8 +258,16 @@ jobs:
             fi
           done < .deploy-static-files
 
-          exit "$missing"
+          if [ "$missing" -ne 0 ]; then
+            exit 1
+          fi
+          echo REMOTE_SCRIPT_COMPLETE
           REMOTE
+
+          if ! grep -qx 'REMOTE_SCRIPT_COMPLETE' remote-verify.log; then
+            echo "::error::The verification script did not run to completion on the server. Check the output above." >&2
+            exit 1
+          fi
 
       - name: Verify public HTTPS assets
         run: |
