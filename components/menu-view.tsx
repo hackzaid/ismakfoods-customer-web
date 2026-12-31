@@ -40,10 +40,18 @@ function useCategoryIndicator(active: string | null, ids: string[]) {
     const bar = barRef.current, indicator = indicatorRef.current;
     const tab = bar?.querySelector<HTMLElement>(`[data-section="${active}"]`);
     if (!bar || !indicator || !tab) return;
-    indicator.style.width = `${tab.offsetWidth}px`;
-    indicator.style.transform = `translateX(${tab.offsetLeft}px)`;
+    const place = () => {
+      indicator.style.width = `${tab.offsetWidth}px`;
+      indicator.style.transform = `translateX(${tab.offsetLeft}px)`;
+    };
+    place();
     const target = tab.offsetLeft - (bar.clientWidth - tab.offsetWidth) / 2;
     bar.scrollTo({ left: Math.max(0, target), behavior: "smooth" });
+    // Tabs change width when the web font arrives and move when the window is resized.
+    const observer = new ResizeObserver(place);
+    observer.observe(bar);
+    observer.observe(tab);
+    return () => observer.disconnect();
   }, [active, ids]);
   return { barRef, indicatorRef };
 }

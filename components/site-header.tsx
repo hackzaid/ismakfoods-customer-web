@@ -151,7 +151,7 @@ export function SiteHeader() {
             </Link>
             <button type="button" className="btn btn--primary cart-button" onClick={() => actions.openCart(true)} aria-label={`Open cart, ${count} item${count === 1 ? "" : "s"}, ${formatPrice(config, cartTotal(cart))}`}>
               <ShoppingBag aria-hidden />
-              Cart{count ? <> · <span key={count} className="bump">{count}</span></> : null}
+              <span>Cart{count ? <> · <span key={count} className="bump">{count}</span></> : null}</span>
             </button>
           </div>
         </div>

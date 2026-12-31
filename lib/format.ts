@@ -5,7 +5,8 @@ const grouping = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 export function formatPrice(config: Pick<AppConfig, "currencySymbol" | "currencySymbolPosition"> | null | undefined, amount: number) {
   const value = grouping.format(Math.round(amount));
   const symbol = config?.currencySymbol || "UGX";
-  return config?.currencySymbolPosition === "right" ? `${value} ${symbol}` : `${symbol} ${value}`;
+  // A non-breaking space, so a price never splits over two lines.
+  return config?.currencySymbolPosition === "right" ? `${value}\u00a0${symbol}` : `${symbol}\u00a0${value}`;
 }
 
 /** "07:00:00" -> "7:00 am" */

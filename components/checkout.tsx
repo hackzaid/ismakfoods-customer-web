@@ -42,7 +42,7 @@ export function CartView() {
           <div className="two-col">
             <div className="card card--flat-mobile">
               {branch ? (
-                <div className="row gap-md" style={{ padding: "12px 16px", background: "var(--color-bg-subtle)", borderRadius: 8 }}>
+                <div className="row gap-md cart-fulfilment">
                   {fulfilment === "take_away" ? <Store aria-hidden width={20} color="var(--color-text-brand)" /> : <Truck aria-hidden width={20} color="var(--color-text-brand)" />}
                   <div className="stack" style={{ flex: 1 }}>
                     <span className="t-strong">{fulfilment === "take_away" ? "Pickup" : "Delivery"}</span>
@@ -55,7 +55,7 @@ export function CartView() {
               ) : null}
               <div>{cart.map((line) => <CartLineItem key={line.key} line={line} />)}</div>
               <Pairings />
-              <div><ButtonLink href="/menu" variant="ghost" icon={Plus}>Add more items</ButtonLink></div>
+              <div><ButtonLink href="/menu" variant="ghost" icon={Plus} className="btn--flush">Add more items</ButtonLink></div>
             </div>
             <div className="two-col__aside stack gap-lg">
               <OrderSummary count={count} subtotal={subtotal} delivery="Calculated at checkout" total={subtotal} />
@@ -279,7 +279,7 @@ export function CheckoutView() {
                 {adding || (addresses && !addresses.length) ? (
                   <NewAddress token={token} onSaved={() => { setAdding(false); loadAddresses(); }} onCancel={addresses?.length ? () => setAdding(false) : undefined} />
                 ) : (
-                  <div><Button type="button" variant="ghost" icon={Plus} onClick={() => setAdding(true)}>Add a new address</Button></div>
+                  <div><Button type="button" variant="ghost" icon={Plus} className="btn--flush" onClick={() => setAdding(true)}>Add a new address</Button></div>
                 )}
               </section>
             ) : null}

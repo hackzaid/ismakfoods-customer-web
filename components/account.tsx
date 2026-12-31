@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronRight, Copy, FileText, Gift, Heart, Share2, Wallet, HelpCircle, Info, MapPin, Pencil, Phone, Plus, Printer, Receipt, RotateCcw, ShoppingBag, Trash2 } from "lucide-react";
+import { Bell, Check, ChevronRight, MessageCircle, Copy, FileText, Gift, Heart, Share2, Wallet, HelpCircle, Info, MapPin, Pencil, Phone, Plus, Printer, Receipt, RotateCcw, ShoppingBag, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
@@ -84,11 +84,15 @@ const NAV = [
   { href: "/contact", label: "Help and contact" }
 ];
 
+function rewardsRunning(config: ReturnType<typeof useConfig>) {
+  return !!config && (config.wallet || config.loyalty.on || config.referral.on);
+}
+
 function AccountShell({ title, mobileTitle, backHref, children }: { title: string; mobileTitle?: string; backHref?: string; children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const config = useConfig();
-  const rewardsOn = !!config && (config.wallet || config.loyalty.on || config.referral.on);
+  const rewardsOn = rewardsRunning(config);
   return (
     <div className="page page--subtle">
       <TopBar title={mobileTitle ?? title} backHref={backHref} />
@@ -275,7 +279,7 @@ export function OrderDetailView({ orderId }: { orderId: number }) {
       {loading || !token ? <LogoLoader label="Loading your order" /> : null}
       {error ? <Alert tone="danger" title="This order could not be loaded">{error}</Alert> : null}
       {data ? (
-        <div className="two-col">
+        <div className="two-col two-col--order">
           <section className="card card--flat-mobile">
             <div className="stack gap-xs">
               <h2 className="t-heading-md">{HEADLINE[data.status] ?? "Order update"}</h2>
@@ -314,9 +318,14 @@ export function OrderDetailView({ orderId }: { orderId: number }) {
 export function AccountView() {
   const token = useAuthToken();
   const router = useRouter();
+  const config = useConfig();
   const { data, error, loading } = useLoad<CustomerInfo>(token, fetchCustomerInfo);
   const rows = [
     { href: "/account/orders", icon: ShoppingBag, title: "My orders" },
+    { href: "/account/updates", icon: Bell, title: "Updates" },
+    { href: "/account/messages", icon: MessageCircle, title: "Messages" },
+    { href: "/account/favourites", icon: Heart, title: "Favourites" },
+    ...(rewardsRunning(config) ? [{ href: "/account/rewards", icon: Gift, title: "Rewards" }] : []),
     { href: "/account/addresses", icon: MapPin, title: "Saved addresses" },
     { href: "/contact", icon: HelpCircle, title: "Help and contact" },
     { href: "/terms", icon: Info, title: "Terms and privacy" }
@@ -324,7 +333,7 @@ export function AccountView() {
   return (
     <AccountShell title="Account details" mobileTitle="Account" backHref="/">
       <h1 className="t-heading-xl desktop-only">Account details</h1>
-      <section className="card card--flat-mobile" style={{ background: "var(--color-bg-page)" }}>
+      <section className="card card--flat-mobile account-details">
         {loading ? <LogoLoader label="Loading your account" size={64} /> : !data ? <Alert tone="danger" title="Your details could not be loaded">{error}</Alert> : (
           <div className="stack gap-xs">
             <p className="t-heading-md">{data.name || "Your account"}</p>
@@ -333,7 +342,8 @@ export function AccountView() {
           </div>
         )}
       </section>
-      <nav className="card card--tight card--flat-mobile" aria-label="Account shortcuts">
+      {/* On desktop the menu beside this page has these links and Sign out. */}
+      <nav className="card card--tight card--flat-mobile mobile-only" aria-label="Account shortcuts">
         {rows.map((row) => (
           <Link key={row.href} href={row.href} className="list-row">
             <row.icon aria-hidden />
@@ -342,7 +352,7 @@ export function AccountView() {
           </Link>
         ))}
       </nav>
-      <Button variant="secondary" size="lg" block onClick={() => { actions.setToken(null); router.push("/"); }}>Sign out</Button>
+      <Button variant="secondary" size="lg" block className="mobile-only" onClick={() => { actions.setToken(null); router.push("/"); }}>Sign out</Button>
     </AccountShell>
   );
 }
@@ -432,7 +442,7 @@ export function AddressesView() {
                 <AddressEditor token={token} id={address.id} initial={toInput(address)} onDone={reload} onCancel={() => setEditing(null)} />
               </div>
             ) : (
-              <div className="list-row" key={address.id}>
+              <div className="list-row list-row--top" key={address.id}>
                 <MapPin aria-hidden />
                 <div className="list-row__text">
                   <span className="row t-strong">{address.label}{address.isDefault ? <Badge>Default</Badge> : null}</span>
@@ -512,7 +522,7 @@ export function ReceiptView({ orderId }: { orderId: number }) {
       <TopBar title="Receipt" backHref={`/account/orders/${orderId}`} />
       <div className="container">
         <div className="receipt-actions no-print">
-          <ButtonLink href={`/account/orders/${orderId}`} variant="ghost">Back to order</ButtonLink>
+          <ButtonLink href={`/account/orders/${orderId}`} variant="ghost" className="desktop-only">Back to order</ButtonLink>
           <Button icon={Printer} onClick={() => window.print()} disabled={!data}>Print or save as PDF</Button>
         </div>
         {loading || !token ? <LogoLoader label="Loading your receipt" /> : null}
@@ -737,7 +747,7 @@ export function RewardsView() {
   const config = useConfig();
   const [version, setVersion] = useState(0);
   const { data, error, loading } = useLoad<Rewards>(token, fetchRewards, [version]);
-  const on = !!config && (config.wallet || config.loyalty.on || config.referral.on);
+  const on = rewardsRunning(config);
   return (
     <AccountShell title="Rewards" backHref="/account">
       <h1 className="t-heading-xl desktop-only">Rewards</h1>
