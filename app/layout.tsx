@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import "./globals.css";
 import { CartDrawer, CartPrefetch, MobileCartBar, Toast } from "@/components/cart";
 import { ConfigProvider } from "@/components/config-context";
+import { LaunchScript } from "@/components/launch-logo";
 import { PageTransition } from "@/components/page-transition";
 import { ImageFadeController } from "@/components/smooth-image";
 import { SiteFooter } from "@/components/site-footer";
@@ -33,8 +34,10 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function RootLayout({ children, modal }: Readonly<{ children: React.ReactNode; modal: React.ReactNode }>) {
   const config = await getConfig().catch(() => null);
   return (
-    <html lang="en">
+    // LaunchScript marks <html> before React loads; that attribute is expected.
+    <html lang="en" suppressHydrationWarning>
       <body className={plusJakarta.variable}>
+        <LaunchScript />
         <ConfigProvider config={config}>
           <Suspense fallback={<div className="site-header" style={{ height: 108 }} />}>
             <SiteHeader />
