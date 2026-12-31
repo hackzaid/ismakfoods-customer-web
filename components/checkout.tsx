@@ -13,6 +13,7 @@ import { actions, useStore } from "@/lib/store";
 import { CartLineItem, EmptyCart, OrderSummary, Pairings } from "./cart";
 import { AddressFields, CouponBox, EMPTY_ADDRESS, validateAddress, WhenPicker, type When } from "./checkout-parts";
 import { useBranch, useConfig } from "./config-context";
+import { PageLoader } from "./logo-loader";
 import { TopBar } from "./top-bar";
 import { Alert, Badge, Button, ButtonLink, Option, TextArea, TextField } from "./ui";
 
@@ -210,7 +211,7 @@ export function CheckoutView() {
     }
   }
 
-  if (!ready || !token) return <div className="page page--subtle" />;
+  if (!ready || !token) return <PageLoader />;
   if (!cart.length && !busy) {
     return (
       <div className="page page--subtle">
