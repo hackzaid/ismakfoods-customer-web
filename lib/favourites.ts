@@ -9,9 +9,11 @@ import { actions } from "./store";
  * Toggling is optimistic: the heart changes at once and reverts with a message if the API refuses.
  */
 
-type State = { token: string | null; loading: boolean; products: Product[]; ids: Set<number> };
+type State = { token: string | null; loading: boolean; loaded: boolean; products: Product[]; ids: Set<number> };
 
-const EMPTY: State = { token: null, loading: false, products: [], ids: new Set() };
+const EMPTY: State = { token: null, loading: false, loaded: false, products: [], ids: new Set() };
+/** Signed in, but the first load has not started yet: "loading", so an empty list is never shown too early. */
+const PENDING: State = { ...EMPTY, loading: true };
 let state: State = EMPTY;
 const listeners = new Set<() => void>();
 
@@ -26,11 +28,11 @@ function subscribe(listener: () => void) {
 }
 
 async function load(token: string, config: AppConfig, branchId?: number | null) {
-  if (state.token === token && (state.loading || state.products.length || state.ids.size)) return;
-  set({ token, loading: true });
+  if (state.token === token && (state.loading || state.loaded)) return;
+  set({ ...EMPTY, token, loading: true });
   try {
     const products = await fetchWishlist(token, config, branchId);
-    if (state.token === token) set({ products, ids: new Set(products.map((product) => product.id)), loading: false });
+    if (state.token === token) set({ products, ids: new Set(products.map((product) => product.id)), loading: false, loaded: true });
   } catch {
     if (state.token === token) set({ loading: false });
   }
@@ -45,7 +47,9 @@ export function useFavourites(token: string | null, config: AppConfig | null, br
     }
     if (config) void load(token, config, branchId);
   }, [token, config, branchId]);
-  return token && current.token === token ? current : EMPTY;
+  if (!token) return EMPTY;
+  if (current.token === token) return current;
+  return config ? PENDING : EMPTY;
 }
 
 export async function toggleFavourite(token: string, product: Product) {

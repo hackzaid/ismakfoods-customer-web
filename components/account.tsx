@@ -15,6 +15,7 @@ import { UpdatesList } from "./updates";
 import { RateOrder } from "./reviews";
 import { ProductCard } from "./product";
 import { useFavourites } from "@/lib/favourites";
+import { useLoaderHold } from "@/lib/loader-hold";
 import { useBranch, useConfig } from "./config-context";
 import { LogoLoader } from "./logo-loader";
 import { TopBar } from "./top-bar";
@@ -67,8 +68,9 @@ function useLoad<T>(token: string | null, load: (token: string) => Promise<T>, d
       });
     return () => { alive = false; };
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
-  const current = state.key === key;
-  return { data: current ? state.data : null, error: current ? state.error : null, loading: !!key && !current };
+  const current = !!key && state.key === key;
+  const loading = useLoaderHold(!current);
+  return { data: loading ? null : state.data, error: loading ? null : state.error, loading };
 }
 
 const NAV = [
@@ -106,8 +108,9 @@ function AccountShell({ title, mobileTitle, backHref, children }: { title: strin
   );
 }
 
-function Loading() {
-  return <div className="stack gap-md"><div className="skeleton" style={{ height: 88 }} /><div className="skeleton" style={{ height: 88 }} /></div>;
+/** Between account pages: the menu stays put and the loader sits where the section will appear. */
+export function AccountLoading() {
+  return <AccountShell title="Account"><LogoLoader /></AccountShell>;
 }
 
 /* ---------------- Orders ---------------- */
@@ -134,7 +137,7 @@ export function OrdersView() {
   return (
     <AccountShell title="My orders" backHref="/account">
       <h1 className="t-heading-xl desktop-only">My orders</h1>
-      {loading || !token ? <Loading /> : null}
+      {loading || !token ? <LogoLoader label="Loading your orders" /> : null}
       {error ? <Alert tone="danger" title="Your orders could not be loaded">{error}</Alert> : null}
       {data && !data.length ? (
         <div className="empty">
@@ -311,7 +314,7 @@ export function OrderDetailView({ orderId }: { orderId: number }) {
 export function AccountView() {
   const token = useAuthToken();
   const router = useRouter();
-  const { data, loading } = useLoad<CustomerInfo>(token, fetchCustomerInfo);
+  const { data, error, loading } = useLoad<CustomerInfo>(token, fetchCustomerInfo);
   const rows = [
     { href: "/account/orders", icon: ShoppingBag, title: "My orders" },
     { href: "/account/addresses", icon: MapPin, title: "Saved addresses" },
@@ -322,7 +325,7 @@ export function AccountView() {
     <AccountShell title="Account details" mobileTitle="Account" backHref="/">
       <h1 className="t-heading-xl desktop-only">Account details</h1>
       <section className="card card--flat-mobile" style={{ background: "var(--color-bg-page)" }}>
-        {loading || !data ? <div className="skeleton" style={{ height: 72 }} /> : (
+        {loading ? <LogoLoader label="Loading your account" size={64} /> : !data ? <Alert tone="danger" title="Your details could not be loaded">{error}</Alert> : (
           <div className="stack gap-xs">
             <p className="t-heading-md">{data.name || "Your account"}</p>
             {data.phone ? <p className="c-secondary">{data.phone}</p> : null}
@@ -417,7 +420,7 @@ export function AddressesView() {
   return (
     <AccountShell title="Saved addresses" backHref="/account">
       <h1 className="t-heading-xl desktop-only">Saved addresses</h1>
-      {loading || !token ? <Loading /> : null}
+      {loading || !token ? <LogoLoader label="Loading your addresses" /> : null}
       {error ? <Alert tone="danger" title="Your addresses could not be loaded">{error}</Alert> : null}
       {actionError ? <Alert tone="danger" title={actionError} /> : null}
       {data && !data.length && editing !== "new" ? <div className="empty"><MapPin aria-hidden /><p className="t-heading-sm">No saved addresses</p><p className="c-secondary">Save one now, or at checkout.</p></div> : null}
@@ -462,7 +465,7 @@ export function UpdatesView() {
         <h1 className="t-heading-xl desktop-only">Updates</h1>
         <p className="c-secondary">Changes to your orders seen in this browser.</p>
       </div>
-      {token ? <UpdatesList /> : <Loading />}
+      {token ? <UpdatesList /> : <LogoLoader label="Loading your updates" />}
     </AccountShell>
   );
 }
@@ -486,7 +489,7 @@ export function MessagesView() {
             empty="No messages yet. Tell us how we can help, and include your order number if it is about an order."
           />
         </section>
-      ) : <Loading />}
+      ) : <LogoLoader label="Loading messages" />}
     </AccountShell>
   );
 }
@@ -570,11 +573,12 @@ export function FavouritesView() {
   const config = useConfig();
   const branch = useBranch();
   const { products, loading } = useFavourites(token, config, branch?.id);
+  const busy = useLoaderHold(!token || (loading && !products.length));
   return (
     <AccountShell title="Favourites" backHref="/account">
       <h1 className="t-heading-xl desktop-only">Favourites</h1>
-      {!token || (loading && !products.length) ? <Loading /> : null}
-      {token && !loading && !products.length ? (
+      {busy ? <LogoLoader label="Loading your favourites" /> : null}
+      {!busy && !products.length ? (
         <div className="empty">
           <Heart aria-hidden />
           <p className="t-heading-sm">No favourites yet</p>
@@ -582,7 +586,7 @@ export function FavouritesView() {
           <ButtonLink href="/menu" variant="secondary">Browse the menu</ButtonLink>
         </div>
       ) : null}
-      {products.length ? <div className="product-grid product-grid--account">{products.map((product) => <ProductCard key={product.id} product={product} />)}</div> : null}
+      {!busy && products.length ? <div className="product-grid product-grid--account">{products.map((product) => <ProductCard key={product.id} product={product} />)}</div> : null}
     </AccountShell>
   );
 }
@@ -608,6 +612,7 @@ function PointsCard({ token, rewards, onChanged }: { token: string; rewards: Rew
   const config = useConfig();
   const loyalty = config?.loyalty;
   const [history, setHistory] = useState<Transaction[] | null>(null);
+  const busyHistory = useLoaderHold(!history);
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
@@ -662,7 +667,7 @@ function PointsCard({ token, rewards, onChanged }: { token: string; rewards: Rew
           {message ? <Alert tone={message.tone} title={message.text} /> : null}
         </div>
       ) : null}
-      {history ? <TransactionList items={history} unit={(value) => `${value.toLocaleString("en-UG")} pts`} /> : <Loading />}
+      {busyHistory || !history ? <LogoLoader label="Loading points activity" size={64} /> : <TransactionList items={history} unit={(value) => `${value.toLocaleString("en-UG")} pts`} />}
     </section>
   );
 }
@@ -670,6 +675,7 @@ function PointsCard({ token, rewards, onChanged }: { token: string; rewards: Rew
 function WalletCard({ token, rewards }: { token: string; rewards: Rewards }) {
   const config = useConfig();
   const [history, setHistory] = useState<Transaction[] | null>(null);
+  const busyHistory = useLoaderHold(!history);
   useEffect(() => {
     fetchWalletTransactions(token).then(setHistory).catch(() => setHistory([]));
   }, [token, rewards.walletBalance]);
@@ -683,7 +689,7 @@ function WalletCard({ token, rewards }: { token: string; rewards: Rewards }) {
         </div>
         <div className="reward-head__value"><span className="t-heading-lg">{formatPrice(config, rewards.walletBalance)}</span></div>
       </div>
-      {history ? <TransactionList items={history} unit={(value) => formatPrice(config, value)} /> : <Loading />}
+      {busyHistory || !history ? <LogoLoader label="Loading wallet activity" size={64} /> : <TransactionList items={history} unit={(value) => formatPrice(config, value)} />}
     </section>
   );
 }
@@ -742,7 +748,7 @@ export function RewardsView() {
           <p className="c-secondary">Loyalty points, wallet credit and referral rewards will show here when {config?.restaurantName ?? "Ismak Foods"} turns them on.</p>
         </div>
       ) : null}
-      {on && (loading || !token) ? <Loading /> : null}
+      {on && (loading || !token) ? <LogoLoader label="Loading your rewards" /> : null}
       {error ? <Alert tone="danger" title="Your rewards could not be loaded">{error}</Alert> : null}
       {on && data && token ? (
         <>

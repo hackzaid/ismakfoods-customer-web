@@ -4,6 +4,7 @@ import { ImagePlus, Loader2, SendHorizontal, X } from "lucide-react";
 import { LogoLoader } from "./logo-loader";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChatMessage } from "@/lib/api";
+import { useLoaderHold } from "@/lib/loader-hold";
 import { usePolling } from "@/lib/polling";
 import { clockTime } from "@/lib/eta";
 import { Alert } from "./ui";
@@ -35,6 +36,7 @@ export function Chat({ load, send, everyMs = 8000, empty, placeholder = "Write a
   const [draft, setDraft] = useState("");
   const [images, setImages] = useState<File[]>([]);
   const [sending, setSending] = useState(false);
+  const busy = useLoaderHold(messages === null && !error);
   const list = useRef<HTMLDivElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const lastCount = useRef(0);
@@ -52,10 +54,10 @@ export function Chat({ load, send, everyMs = 8000, empty, placeholder = "Write a
 
   // Keep the newest message in view when one arrives.
   useEffect(() => {
-    const count = messages?.length ?? 0;
+    const count = busy ? 0 : messages?.length ?? 0;
     if (count !== lastCount.current && list.current) list.current.scrollTop = list.current.scrollHeight;
     lastCount.current = count;
-  }, [messages]);
+  }, [messages, busy]);
 
   async function submit() {
     if ((!draft.trim() && !images.length) || sending) return;
@@ -76,9 +78,9 @@ export function Chat({ load, send, everyMs = 8000, empty, placeholder = "Write a
   return (
     <div className="chat" aria-label={label}>
       <div className="chat__list" ref={list} role="log" aria-live="polite">
-        {messages === null && !error ? <div className="chat__loading"><LogoLoader label="Loading messages" size={64} showLabel /></div> : null}
-        {messages && !messages.length ? <p className="chat__empty c-secondary">{empty}</p> : null}
-        {messages?.map((message) => (
+        {busy ? <div className="chat__loading"><LogoLoader label="Loading messages" size={64} showLabel /></div> : null}
+        {!busy && messages && !messages.length ? <p className="chat__empty c-secondary">{empty}</p> : null}
+        {busy ? null : messages?.map((message) => (
           <div key={message.id} className={`chat__bubble ${message.mine ? "chat__bubble--mine" : ""}`}>
             {!message.mine && message.sender ? <span className="chat__sender">{message.sender}</span> : null}
             {message.text ? <p>{message.text}</p> : null}
@@ -92,7 +94,7 @@ export function Chat({ load, send, everyMs = 8000, empty, placeholder = "Write a
           </div>
         ))}
       </div>
-      {error ? <Alert tone="danger" title={error} /> : null}
+      {error && !busy ? <Alert tone="danger" title={error} /> : null}
       {images.length ? (
         <div className="chat__attachments">
           {images.map((image, index) => (
