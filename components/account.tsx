@@ -16,6 +16,7 @@ import { RateOrder } from "./reviews";
 import { ProductCard } from "./product";
 import { useFavourites } from "@/lib/favourites";
 import { useBranch, useConfig } from "./config-context";
+import { LogoLoader } from "./logo-loader";
 import { TopBar } from "./top-bar";
 import { Alert, Badge, Button, ButtonLink, IconButton, TextField, type Tone } from "./ui";
 
@@ -268,7 +269,7 @@ export function OrderDetailView({ orderId }: { orderId: number }) {
     <AccountShell title={`Order #${orderId}`} backHref="/account/orders">
       {params.get("placed") ? <Alert tone="success" title="Order placed">Thank you. The branch has received your order.</Alert> : null}
       <div className="row gap-md desktop-only"><h1 className="t-heading-xl">Order #{orderId}</h1>{data ? statusBadge(data.status) : null}</div>
-      {loading || !token ? <Loading /> : null}
+      {loading || !token ? <LogoLoader label="Loading your order" /> : null}
       {error ? <Alert tone="danger" title="This order could not be loaded">{error}</Alert> : null}
       {data ? (
         <div className="two-col">
@@ -511,7 +512,7 @@ export function ReceiptView({ orderId }: { orderId: number }) {
           <ButtonLink href={`/account/orders/${orderId}`} variant="ghost">Back to order</ButtonLink>
           <Button icon={Printer} onClick={() => window.print()} disabled={!data}>Print or save as PDF</Button>
         </div>
-        {loading || !token ? <Loading /> : null}
+        {loading || !token ? <LogoLoader label="Loading your receipt" /> : null}
         {error ? <Alert tone="danger" title="This receipt could not be loaded">{error}</Alert> : null}
         {details && order ? (
           <article className="receipt card" aria-label={`Receipt for order ${orderId}`}>

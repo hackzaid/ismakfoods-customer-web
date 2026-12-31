@@ -1,6 +1,7 @@
 "use client";
 
 import { ImagePlus, Loader2, SendHorizontal, X } from "lucide-react";
+import { LogoLoader } from "./logo-loader";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChatMessage } from "@/lib/api";
 import { usePolling } from "@/lib/polling";
@@ -75,7 +76,7 @@ export function Chat({ load, send, everyMs = 8000, empty, placeholder = "Write a
   return (
     <div className="chat" aria-label={label}>
       <div className="chat__list" ref={list} role="log" aria-live="polite">
-        {messages === null && !error ? <div className="chat__loading"><Loader2 className="spin" aria-hidden /> Loading messages</div> : null}
+        {messages === null && !error ? <div className="chat__loading"><LogoLoader label="Loading messages" size={64} showLabel /></div> : null}
         {messages && !messages.length ? <p className="chat__empty c-secondary">{empty}</p> : null}
         {messages?.map((message) => (
           <div key={message.id} className={`chat__bubble ${message.mine ? "chat__bubble--mine" : ""}`}>
