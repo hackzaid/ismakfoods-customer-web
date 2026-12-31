@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { fetchFrequentlyBought, type Product } from "@/lib/api";
 import { cartCount, cartTotal, lineUnitPrice, selectionSummary, type CartLine } from "@/lib/cart";
 import { formatPrice, pluralize } from "@/lib/format";
+import { lockPageScroll } from "@/lib/scroll-lock";
 import { actions, useStore } from "@/lib/store";
 import { useBranch, useConfig } from "./config-context";
 import { ButtonLink, IconButton, QuantityStepper } from "./ui";
@@ -117,9 +118,9 @@ export function CartDrawer() {
     if (!cartOpen) return;
     const onKey = (event: KeyboardEvent) => event.key === "Escape" && actions.openCart(false);
     document.addEventListener("keydown", onKey);
-    document.body.style.overflow = "hidden";
+    const unlock = lockPageScroll();
     closeRef.current?.focus({ preventScroll: true });
-    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = ""; };
+    return () => { document.removeEventListener("keydown", onKey); unlock(); };
   }, [cartOpen]);
 
   // Always mounted so it can slide in and out; inert and hidden from assistive tech while closed.
@@ -166,7 +167,10 @@ export function MobileCartBar() {
   return (
     <div className="mobile-cart-bar" style={{ viewTransitionName: "cart-bar" }}>
       <Link href="/cart" className="btn btn--primary btn--lg btn--block btn--split">
-        <span className="row"><ShoppingBag aria-hidden /> View cart · <span key={count} className="bump">{pluralize(count, "item")}</span></span>
+        <span className="row">
+          <ShoppingBag aria-hidden />
+          <span className="mobile-cart-bar__label">View cart · <span key={count} className="bump">{pluralize(count, "item")}</span></span>
+        </span>
         <span className="t-price-md">{formatPrice(config, cartTotal(cart))}</span>
       </Link>
     </div>

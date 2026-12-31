@@ -81,7 +81,10 @@ export function ProductDetail({ product, onAdded }: { product: Product; onAdded:
         <div className="stack gap-sm">
           <div className="product-detail__title"><h1 className="t-heading-lg">{product.name}</h1><FavouriteButton product={product} /></div>
           <p className="t-body-md c-secondary">{product.description}</p>
-          <p className="t-price-lg">{formatPrice(config, basePrice(product))}</p>
+          <p className="row">
+            <span className="t-price-lg">{formatPrice(config, basePrice(product))}</span>
+            {product.discountPrice ? <s className="t-body-md c-tertiary">{formatPrice(config, product.price)}</s> : null}
+          </p>
         </div>
         {!product.available ? <Alert tone="warning" title="Sold out at this branch">Try another dish or check back later.</Alert> : null}
         {product.variations.map((group) => {
@@ -118,7 +121,12 @@ export function ProductDetail({ product, onAdded }: { product: Product; onAdded:
       </div>
       <div className="action-bar">
         <QuantityStepper value={quantity} onChange={setQuantity} label={product.name} />
-        <Button size="lg" onClick={add} disabled={!product.available}>Add to cart · {formatPrice(config, unit * quantity)}</Button>
+        <Button size="lg" onClick={add} disabled={!product.available}>
+          <span className="action-bar__label">
+            <span>{product.available ? "Add to cart" : "Sold out"}</span>
+            {product.available ? <span className="action-bar__price">{formatPrice(config, unit * quantity)}</span> : null}
+          </span>
+        </Button>
       </div>
     </>
   );
@@ -126,6 +134,6 @@ export function ProductDetail({ product, onAdded }: { product: Product; onAdded:
 
 export function ProductPhoto({ product }: { product: Product }) {
   return product.imageUrl
-    ? <SmoothImage className="product-detail__photo" src={product.imageUrl} alt={product.name} width={800} height={600} sizes="(max-width: 1023px) 100vw, 45vw" priority />
+    ? <SmoothImage className="product-detail__photo" src={product.imageUrl} alt={product.name} width={800} height={600} sizes="(max-width: 767px) 100vw, 45vw" priority />
     : <div className="product-detail__photo" />;
 }

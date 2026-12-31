@@ -2,7 +2,8 @@
 
 import { ArrowLeft, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
+import { lockPageScroll } from "@/lib/scroll-lock";
 import { useMenu, type MenuData } from "./menu-data";
 import { ProductDetail, ProductPhoto } from "./product";
 import { ButtonLink, IconButton } from "./ui";
@@ -29,9 +30,9 @@ export function ProductPageView({ initial, id }: { initial: MenuData; id: number
   if (!product) return <div className="container"><NotFound /></div>;
   return (
     <div className="product-page product-detail">
-      <div style={{ position: "relative" }}>
+      <div className="product-page__media">
         <ProductPhoto product={product} />
-        <IconButton icon={ArrowLeft} variant="secondary" label="Back to the menu" className="dialog__close" style={{ left: 16, right: "auto" }} onClick={() => router.push("/menu")} />
+        <IconButton icon={ArrowLeft} variant="secondary" label="Back to the menu" className="product-page__back" onClick={() => router.push("/menu")} />
       </div>
       <div className="stack">
         <ProductDetail product={product} onAdded={() => router.push("/menu")} />
@@ -44,18 +45,45 @@ export function ProductDialog({ initial, id }: { initial: MenuData; id: number }
   const router = useRouter();
   const { product, loading } = useProduct(initial, id);
   const close = () => router.back();
+  // On phones the whole dialog scrolls: once the photo has gone by, the close button sits in a solid bar with the dish name.
+  const [pastPhoto, setPastPhoto] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  // Whatever opened the dialog gets keyboard focus back when it closes.
+  const [opener] = useState(() => (typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null)));
 
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && router.back();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") router.back();
+      if (event.key !== "Tab" || !dialogRef.current) return;
+      // Tab goes round inside the dialog instead of wandering into the page behind it.
+      const stops = dialogRef.current.querySelectorAll<HTMLElement>("button:not(:disabled), a[href], input:not(:disabled)");
+      const first = stops[0], last = stops[stops.length - 1];
+      const inside = dialogRef.current.contains(document.activeElement);
+      if (event.shiftKey ? !inside || document.activeElement === first : !inside || document.activeElement === last) {
+        event.preventDefault();
+        (event.shiftKey ? last : first)?.focus();
+      }
+    };
     document.addEventListener("keydown", onKey);
-    document.body.style.overflow = "hidden";
-    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = ""; };
-  }, [router]);
+    const unlock = lockPageScroll();
+    closeRef.current?.focus({ preventScroll: true });
+    return () => { document.removeEventListener("keydown", onKey); unlock(); opener?.focus({ preventScroll: true }); };
+  }, [router, opener]);
 
   return (
     <div className="scrim" onClick={(event) => event.target === event.currentTarget && close()}>
-      <div className="dialog dialog--product" role="dialog" aria-modal="true" aria-label={product?.name ?? "Dish"}>
-        <IconButton icon={X} variant="secondary" label="Close" className="dialog__close" onClick={close} autoFocus />
+      <div
+        ref={dialogRef} className="dialog dialog--product" role="dialog" aria-modal="true" aria-label={product?.name ?? "Dish"}
+        onScroll={(event) => {
+          const { scrollTop, clientWidth } = event.currentTarget;
+          if (event.target === event.currentTarget) setPastPhoto(scrollTop > clientWidth * 0.75 - 56);
+        }}
+      >
+        <div className="dialog__bar" data-solid={pastPhoto}>
+          <IconButton icon={X} variant="secondary" label="Close" onClick={close} ref={closeRef} />
+          <span className="dialog__bar-title t-heading-sm" aria-hidden>{product?.name}</span>
+        </div>
         {loading ? <div className="skeleton" style={{ height: 320, margin: 24, flex: 1 }} /> : !product ? <NotFound /> : (
           <>
             <ProductPhoto product={product} />

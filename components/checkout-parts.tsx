@@ -69,7 +69,7 @@ export function AddressFields({ value, onChange }: { value: AddressInput; onChan
           </ul>
         ) : null}
         <div className="row" style={{ flexWrap: "wrap" }}>
-          <Button type="button" variant="ghost" icon={pinned ? Check : LocateFixed} loading={locating} onClick={useLocation}>
+          <Button type="button" variant="ghost" className="btn--flush" icon={pinned ? Check : LocateFixed} loading={locating} onClick={useLocation}>
             {pinned ? "Location pinned" : "Use my current location"}
           </Button>
           {pinned ? <span className="t-body-sm c-tertiary">Helps the rider find you and confirms we deliver there.</span> : null}
