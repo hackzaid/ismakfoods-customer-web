@@ -325,7 +325,8 @@ jobs:
 
               asset_paths = sorted(
                   {
-                      match.rstrip("\\")
+                      # CSS url(...) values in inline styles leave their closing bracket on the match.
+                      match.rstrip("\\)")
                       for match in re.findall(r"/_next/static/[^\"'<>\s\\]+", html)
                   }
               )
