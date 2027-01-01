@@ -213,7 +213,6 @@ export type CartLinePayload = {
 
 export type OrderPlacementResult = {
   orderId: number;
-  amount: number;
   paymentMethod?: string | null;
   paymentStatus?: string | null;
   orderStatus?: string | null;
@@ -1135,7 +1134,6 @@ export async function placeOrder(input: {
 
   return {
     orderId: number(payload.order_id ?? payload.id),
-    amount: number(payload.order_amount ?? payload.amount ?? input.orderAmount),
     paymentMethod: text(payload.payment_method) || null,
     paymentStatus: text(payload.payment_status) || null,
     orderStatus: text(payload.order_status) || null,
