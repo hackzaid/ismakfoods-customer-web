@@ -192,7 +192,7 @@ export function CheckoutView() {
         router.push(`/account/orders/${placed.orderId}?placed=1`);
         return;
       }
-      const pending: PendingCheckout = { orderId: placed.orderId, amount: placed.amount || total, method: selected.initiationMethod, phone };
+      const pending: PendingCheckout = { orderId: placed.orderId, amount: total, method: selected.initiationMethod, phone };
       savePendingCheckout(pending);
       setBusy("paying");
       try {
